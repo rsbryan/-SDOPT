@@ -66,6 +66,12 @@ const BASEMAP_FILL_OVERRIDES: [layer: string, color: string][] = [
 /** Roads compete with the currents for attention; they are context only. */
 const ROAD_LAYER = /road|highway|bridge|tunnel|transportation/;
 const ROAD_OPACITY = 0.4;
+/**
+ * The dark style paints runways near-black, and North Island and the Imperial
+ * Beach landing field sit right on this coast, where they read as stray marks.
+ */
+const AEROWAY_LAYER = /aeroway/;
+const AEROWAY_COLOR = "#22303d";
 
 interface Props {
   grid: CurrentGrid | null;
@@ -157,6 +163,11 @@ function tuneBasemap(map: MlMap): void {
     if (map.getLayer(layer)) map.setPaintProperty(layer, "fill-color", color);
   }
   for (const layer of map.getStyle().layers ?? []) {
+    if (AEROWAY_LAYER.test(layer.id)) {
+      if (layer.type === "line") map.setPaintProperty(layer.id, "line-color", AEROWAY_COLOR);
+      if (layer.type === "fill") map.setPaintProperty(layer.id, "fill-color", AEROWAY_COLOR);
+      continue;
+    }
     if (layer.type === "line" && ROAD_LAYER.test(layer.id)) map.setPaintProperty(layer.id, "line-opacity", ROAD_OPACITY);
   }
 }
