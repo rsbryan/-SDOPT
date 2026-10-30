@@ -51,6 +51,43 @@ describe("buildCurrentsUrl", () => {
   it("targets the 1km dataset with bbox constraints", () => {
     const url = buildCurrentsUrl();
     expect(url).toContain("ucsdHfrW1.json");
-    expect(decodeURIComponent(url)).toContain("water_u[(last)][(32.4):(33.05)]");
+    expect(decodeURIComponent(url)).toContain("water_u[last-3:last][(32.4):(33.05)]");
+  });
+});
+
+describe("hour selection", () => {
+  const laterHour = (frac: number) => {
+    const json = structuredClone(fixture);
+    const t0 = json.table.rows[0][0] as string;
+    const t1 = new Date(new Date(t0).getTime() + 3600_000).toISOString().replace(".000Z", "Z");
+    const observedRows = json.table.rows.filter((r: (number | string | null)[]) => r[3] !== null);
+    const keep = Math.ceil(observedRows.length * frac);
+    const later = json.table.rows.map((r: (number | string | null)[]) => {
+      const copy = [...r];
+      copy[0] = t1;
+      return copy;
+    });
+    let kept = 0;
+    for (const r of later) {
+      if (r[3] === null) continue;
+      if (kept++ >= keep) {
+        r[3] = null;
+        r[4] = null;
+      }
+    }
+    json.table.rows.push(...later);
+    return { json, t0, t1 };
+  };
+
+  it("skips a newest hour that is still mostly empty", () => {
+    const { json, t0 } = laterHour(0.2);
+    expect(parseErddapGrid(json, "test").time).toBe(t0);
+  });
+
+  it("uses the newest hour once it is reasonably complete", () => {
+    const { json, t1 } = laterHour(0.8);
+    const g = parseErddapGrid(json, "test");
+    expect(g.time).toBe(t1);
+    expect(g.lats.length).toBe(4);
   });
 });
