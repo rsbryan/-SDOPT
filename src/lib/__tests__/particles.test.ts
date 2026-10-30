@@ -6,7 +6,7 @@ function uniformGrid(u: number, v: number): CurrentGrid {
   const lats = [32.5, 32.51, 32.52];
   const lons = [-117.3, -117.29, -117.28];
   const n = lats.length * lons.length;
-  return { time: "t", lats, lons, u: new Array(n).fill(u), v: new Array(n).fill(v), source: { dataset: "t", url: "t" } };
+  return { time: "t", lats, lons, u: new Array(n).fill(u), v: new Array(n).fill(v), resolutionKm: 1, source: { dataset: "t", url: "t" } };
 }
 
 describe("sampleField", () => {

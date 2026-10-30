@@ -58,7 +58,7 @@ export default function ConditionsStrip({ tides, wind, currents, now, tideError,
           <dt className="text-xs text-fog">HF radar</dt>
           {currents ? (
             <dd className="mt-0.5">
-              1 km grid
+              {currents.resolutionKm} km grid
               <span className="num block text-xs text-fog">{formatLocalDateTime(currents.time)}</span>
             </dd>
           ) : (

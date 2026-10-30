@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { buildCurrentsUrl, parseErddapGrid } from "@/lib/sources/hfradar";
+import { buildCurrentsUrl, fetchCurrentGrid, parseErddapGrid } from "@/lib/sources/hfradar";
 
 const fixture = JSON.parse(
   readFileSync(path.join(__dirname, "../__fixtures__/hfradar_small.json"), "utf8"),
@@ -89,5 +89,34 @@ describe("hour selection", () => {
     const g = parseErddapGrid(json, "test");
     expect(g.time).toBe(t1);
     expect(g.lats.length).toBe(4);
+  });
+});
+
+describe("fetchCurrentGrid", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("falls back to the 2 km grid when the 1 km dataset is missing", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        return url.includes("ucsdHfrW1") ? new Response("Not Found", { status: 404 }) : Response.json(fixture);
+      }),
+    );
+    const g = await fetchCurrentGrid();
+    expect(g.resolutionKm).toBe(2);
+    expect(g.source.dataset).toBe("ucsdHfrW2");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("reports both failures when neither grid loads", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Not Found", { status: 404 })));
+    await expect(fetchCurrentGrid()).rejects.toThrow(/ucsdHfrW1 responded 404; ERDDAP ucsdHfrW2 responded 404/);
+  });
+
+  it("uses the 1 km grid when it is available", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(fixture)));
+    expect((await fetchCurrentGrid()).resolutionKm).toBe(1);
   });
 });
