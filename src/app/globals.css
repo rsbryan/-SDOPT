@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root {
+  --background: #0b0f14;
+  --foreground: #e2e8f0;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+.card {
+  border-radius: 0.75rem;
+  background: #111827;
+  border: 1px solid #1f2937;
+  padding: 0.875rem;
+}
+
+.card-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.dt {
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.badge {
+  border-radius: 9999px;
+  border: 1px solid #854d0e;
+  background: #422006;
+  color: #fde68a;
+  font-size: 0.65rem;
+  padding: 0.1rem 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  margin-right: 0.25rem;
+  vertical-align: middle;
+}
+
+.maplibregl-popup {
+  z-index: 10;
+}
+
+.maplibregl-popup-content {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+  border-top-color: #0f172a;
+}
+
+.sdopt-popup strong {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.map-source-label {
+  color: #e9d5ff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-shadow: 0 0 4px #0b0f14, 0 0 8px #0b0f14;
+  pointer-events: none;
+  white-space: nowrap;
+}

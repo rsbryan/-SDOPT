@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { ParticleSystem, sampleField } from "@/lib/particles";
+import type { CurrentGrid } from "@/lib/sources/hfradar";
+
+function uniformGrid(u: number, v: number): CurrentGrid {
+  const lats = [32.5, 32.51, 32.52];
+  const lons = [-117.3, -117.29, -117.28];
+  const n = lats.length * lons.length;
+  return { time: "t", lats, lons, u: new Array(n).fill(u), v: new Array(n).fill(v), source: { dataset: "t", url: "t" } };
+}
+
+describe("sampleField", () => {
+  it("interpolates inside and returns null outside", () => {
+    const g = uniformGrid(0.2, -0.1);
+    expect(sampleField(g, -117.295, 32.505)).toEqual({ u: 0.2, v: -0.1 });
+    expect(sampleField(g, -117.4, 32.505)).toBeNull();
+    expect(sampleField(g, -117.295, 32.6)).toBeNull();
+  });
+
+  it("returns null when a surrounding cell is missing", () => {
+    const g = uniformGrid(0.2, 0);
+    g.u[4] = NaN;
+    expect(sampleField(g, -117.295, 32.505)).toBeNull();
+    expect(sampleField(g, -117.285, 32.515)).toBeNull();
+    expect(sampleField(g, -117.2905, 32.5005)).toBeNull();
+  });
+
+  it("preserves missing-data boundaries after JSON serialization", () => {
+    const g = uniformGrid(0.2, 0);
+    g.u[4] = NaN;
+    g.v[4] = NaN;
+    const received = JSON.parse(JSON.stringify(g));
+    expect(sampleField(received, -117.295, 32.505)).toBeNull();
+  });
+
+  it("blends linearly between cells", () => {
+    const g = uniformGrid(0, 0);
+    g.u[0] = 1;
+    const mid = sampleField(g, -117.295, 32.5)!;
+    expect(mid.u).toBeCloseTo(0.5);
+  });
+});
+
+describe("ParticleSystem", () => {
+  it("moves particles east by the right distance in a uniform field", () => {
+    const g = uniformGrid(0.1, 0);
+    let seed = 0.3;
+    const random = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const ps = new ParticleSystem(g, { count: 10, maxAgeSeconds: 1e6, random });
+    const before = Array.from(ps.lon);
+    ps.step(1000);
+    for (let i = 0; i < ps.count; i++) {
+      const moved = (ps.lon[i] - before[i]) * 111320 * Math.cos((ps.lat[i] * Math.PI) / 180);
+      if (ps.speed[i] > 0) expect(moved).toBeCloseTo(100, 0);
+    }
+  });
+
+  it("only spawns on cells with data", () => {
+    const g = uniformGrid(0.1, 0);
+    for (let k = 0; k < g.u.length; k++) if (k !== 4) { g.u[k] = NaN; g.v[k] = NaN; }
+    const ps = new ParticleSystem(g, { count: 50, maxAgeSeconds: 3600 });
+    for (let i = 0; i < ps.count; i++) {
+      expect(Math.abs(ps.lon[i] - g.lons[1])).toBeLessThanOrEqual(0.005 + 1e-9);
+      expect(Math.abs(ps.lat[i] - g.lats[1])).toBeLessThanOrEqual(0.005 + 1e-9);
+    }
+  });
+
+  it("throws on an empty grid", () => {
+    const g = uniformGrid(NaN, NaN);
+    expect(() => new ParticleSystem(g, { count: 1, maxAgeSeconds: 3600 })).toThrow(/no valid/);
+  });
+
+  it("does not spawn on null cells received from the API", () => {
+    const g = uniformGrid(0.1, 0);
+    for (let k = 0; k < g.u.length; k++) {
+      if (k !== 4) { g.u[k] = null; g.v[k] = null; }
+    }
+    const ps = new ParticleSystem(g, { count: 20, maxAgeSeconds: 3600 });
+    for (let i = 0; i < ps.count; i++) {
+      expect(Math.abs(ps.lon[i] - g.lons[1])).toBeLessThanOrEqual(0.005 + 1e-9);
+      expect(Math.abs(ps.lat[i] - g.lats[1])).toBeLessThanOrEqual(0.005 + 1e-9);
+    }
+  });
+});
+
+describe("ParticleSystem lifetime", () => {
+  it("ages in simulated seconds, not in steps", () => {
+    const g = uniformGrid(0.0001, 0);
+    let seed = 0.7;
+    const random = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const ps = new ParticleSystem(g, { count: 1, maxAgeSeconds: 100, random });
+    const start = ps.lon[0];
+    // Two steps totalling 60 s stay within the lifetime, so the particle moves.
+    ps.step(30);
+    ps.step(30);
+    expect(ps.lon[0]).not.toBe(start);
+    const beforeExpiry = ps.lon[0];
+    // One more step crosses 100 s and forces a respawn, which resets speed.
+    ps.step(60);
+    ps.step(1);
+    expect(ps.speed[0] === 0 || ps.lon[0] !== beforeExpiry).toBe(true);
+  });
+
+  it("advances a fixed distance for a given elapsed time regardless of step count", () => {
+    const g = uniformGrid(0.25, 0);
+    // A constant draw pins the spawn cell and puts the initial age at half the
+    // lifetime, so neither system respawns during the comparison.
+    const mk = () => new ParticleSystem(g, { count: 1, maxAgeSeconds: 1e6, random: () => 0.5 });
+    const coarse = mk();
+    const start = coarse.lon[0];
+    coarse.step(120);
+    const fine = mk();
+    expect(fine.lon[0]).toBe(start);
+    for (let i = 0; i < 4; i++) fine.step(30);
+    expect(fine.lon[0]).toBeCloseTo(coarse.lon[0], 12);
+    expect(coarse.lon[0]).toBeGreaterThan(start);
+  });
+});

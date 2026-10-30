@@ -1,0 +1,41 @@
+Dataset {
+    Int32 waveTime[waveTime = 9];
+    Byte waveFlagPrimary[waveTime = 9];
+    Float32 waveHs[waveTime = 9];
+    Float32 waveTp[waveTime = 9];
+    Float32 waveDp[waveTime = 9];
+    Float32 waveDm[waveTime = 9];
+    Float32 waveSxy[waveTime = 9];
+    String metaSiteLabel;
+    Float32 metaLatitude;
+    Float32 metaLongitude;
+    Float32 metaWaterDepth;
+    Float32 metaShoreNormal;
+} cdip/model/MOP_alongshore/D0050_nowcast.nc;
+---------------------------------------------
+waveTime[9]
+1788879600, 1788883200, 1788886800, 1788890400, 1788894000, 1788897600, 1788901200, 1788904800, 1788908400
+
+waveFlagPrimary[9]
+1, 1, 1, 1, 1, 1, 1, 1, 1
+
+waveHs[9]
+0.8308525, 0.83912873, 0.82518315, 0.8095561, 0.8132149, 0.8338183, 0.8539183, 0.86684227, 0.88082165
+
+waveTp[9]
+11.111111, 11.111111, 11.111111, 11.111111, 11.111111, 11.111111, 11.111111, 10.0, 10.0
+
+waveDp[9]
+257.65652, 258.299, 259.0945, 259.74365, 259.5691, 259.4012, 259.0199, 258.0775, 258.15567
+
+waveDm[9]
+267.5392, 266.82095, 266.62314, 266.39307, 265.4725, 264.28766, 263.8672, 264.17505, 264.35495
+
+waveSxy[9]
+-3.4348774E-5, 3.9242193E-4, 4.937541E-4, 6.0368964E-4, 0.0011333242, 0.0019216931, 0.002296966, 0.0021707006, 0.0021165013
+
+metaSiteLabel, "D0050"
+metaLatitude, 32.57705
+metaLongitude, -117.14195
+metaWaterDepth, 10.0
+metaShoreNormal, 267.48
