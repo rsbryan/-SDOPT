@@ -2,10 +2,11 @@
 
 import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { formatLocalTime } from "@/lib/format";
 
 const REFRESH_MS = 15 * 60 * 1000;
 
-export default function RefreshConditions() {
+export default function RefreshConditions({ fetchedAt }: { fetchedAt: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -25,13 +26,15 @@ export default function RefreshConditions() {
   }, [router]);
 
   return (
-    <div className="flex items-center justify-between gap-2 px-1 text-xs text-slate-400">
-      <span aria-live="polite">{pending ? "Updating conditions…" : "Refreshes every 15 minutes"}</span>
+    <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-xs text-fog">
+      <span aria-live="polite" className="num">
+        {pending ? "Updating…" : `Updated ${formatLocalTime(fetchedAt)}`}
+      </span>
       <button
         type="button"
         disabled={pending}
         onClick={() => startTransition(() => router.refresh())}
-        className="rounded border border-slate-700 px-3 py-1.5 text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50"
+        className="rounded-[4px] border border-hair px-2.5 py-1 text-mist hover:border-mist hover:text-ink focus-visible:outline-2 focus-visible:outline-seaglass disabled:opacity-50"
       >
         Refresh
       </button>

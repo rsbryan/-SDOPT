@@ -1,55 +1,84 @@
 @import "tailwindcss";
 
+/*
+ * Palette: night water off the South Bay. Sea glass is moving water, plume is
+ * the brown river water itself, and the four county status colours are the
+ * only other hues. Every neutral leans toward the water's blue.
+ */
 :root {
-  --background: #0b0f14;
-  --foreground: #e2e8f0;
+  --abyss: #07111c;
+  --deep: #0b1826;
+  --shoal: #11243a;
+  --hair: #1a2c40;
+  --ink: #e6edf3;
+  --mist: #93a6b8;
+  --fog: #5d7387;
+  --seaglass: #7ed8cf;
+  --plume: #b8864e;
+  --plume-deep: #7a5733;
+  --open: #46c08e;
+  --advisory: #e6cb5c;
+  --warning: #f08a3e;
+  --closed: #f0565b;
   color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-abyss: var(--abyss);
+  --color-deep: var(--deep);
+  --color-shoal: var(--shoal);
+  --color-hair: var(--hair);
+  --color-ink: var(--ink);
+  --color-mist: var(--mist);
+  --color-fog: var(--fog);
+  --color-seaglass: var(--seaglass);
+  --color-plume: var(--plume);
+  --color-plume-deep: var(--plume-deep);
+  --color-open: var(--open);
+  --color-advisory: var(--advisory);
+  --color-warning: var(--warning);
+  --color-closed: var(--closed);
+  --font-sans: var(--font-archivo);
+  --font-mono: var(--font-plex-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+  background: var(--abyss);
+  color: var(--ink);
+  font-family: var(--font-archivo), system-ui, sans-serif;
 }
 
-.card {
-  border-radius: 0.75rem;
-  background: #111827;
-  border: 1px solid #1f2937;
-  padding: 0.875rem;
+/* Condensed display cut of Archivo for headings and the big numbers. */
+.display {
+  font-stretch: 78%;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
-.card-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+/* Small mono labels above each section. */
+.eyebrow {
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: var(--fog);
 }
 
-.dt {
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #64748b;
+.num {
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
-.badge {
-  border-radius: 9999px;
-  border: 1px solid #854d0e;
-  background: #422006;
-  color: #fde68a;
-  font-size: 0.65rem;
-  padding: 0.1rem 0.5rem;
+.tag {
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--plume);
+  border: 1px solid color-mix(in oklab, var(--plume) 45%, transparent);
+  border-radius: 3px;
+  padding: 0.05rem 0.35rem;
 }
 
 .legend-dot {
@@ -57,8 +86,40 @@ body {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 9999px;
-  margin-right: 0.25rem;
+  margin-right: 0.3rem;
   vertical-align: middle;
+}
+
+/* Chevrons that travel along the drift band on the coast strip. */
+@keyframes drift-north {
+  from { transform: translateY(0); }
+  to { transform: translateY(-12px); }
+}
+@keyframes drift-south {
+  from { transform: translateY(0); }
+  to { transform: translateY(12px); }
+}
+.drift-north { animation: drift-north var(--drift-period, 1.6s) linear infinite; }
+.drift-south { animation: drift-south var(--drift-period, 1.6s) linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .drift-north, .drift-south { animation: none; }
+}
+
+select.beach-select {
+  appearance: none;
+  background: var(--deep)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2393a6b8' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 0.75rem center;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  color: var(--ink);
+  padding: 0.55rem 2rem 0.55rem 0.75rem;
+  width: 100%;
+  font-size: 0.875rem;
+}
+select.beach-select:focus-visible {
+  outline: 2px solid var(--seaglass);
+  outline-offset: 1px;
 }
 
 .maplibregl-popup {
@@ -66,16 +127,27 @@ body {
 }
 
 .maplibregl-popup-content {
-  background: #0f172a;
-  color: #e2e8f0;
-  border: 1px solid #334155;
-  border-radius: 0.5rem;
+  background: var(--deep);
+  color: var(--ink);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
   font-size: 0.8rem;
   padding: 0.5rem 0.75rem;
 }
 
 .maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
-  border-top-color: #0f172a;
+  border-top-color: var(--deep);
+}
+
+.maplibregl-ctrl-group {
+  background: var(--deep) !important;
+  border: 1px solid var(--hair);
+}
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--hair) !important;
+}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.85);
 }
 
 .sdopt-popup strong {
@@ -84,10 +156,12 @@ body {
 }
 
 .map-source-label {
-  color: #e9d5ff;
-  font-size: 0.68rem;
-  font-weight: 600;
-  text-shadow: 0 0 4px #0b0f14, 0 0 8px #0b0f14;
+  color: var(--plume);
+  font-family: var(--font-plex-mono), ui-monospace, monospace;
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 4px var(--abyss), 0 0 8px var(--abyss);
   pointer-events: none;
   white-space: nowrap;
 }

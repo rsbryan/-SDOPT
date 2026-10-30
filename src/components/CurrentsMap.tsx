@@ -1,14 +1,25 @@
 "use client";
 
-import { Map as MlMap, Marker, NavigationControl, Popup, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import {
+  Map as MlMap,
+  Marker,
+  NavigationControl,
+  Popup,
+  setWorkerUrl,
+  type ExpressionSpecification,
+  type GeoJSONSource,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
-import { MAP_CENTER, MAP_ZOOM, POLLUTION_SOURCES } from "@/lib/config";
+import { MAP_BOUNDS, POLLUTION_SOURCES } from "@/lib/config";
 import { ParticleSystem } from "@/lib/particles";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 import type { BeachStation } from "@/lib/sources/beaches";
 import { SOURCE_COLOR, STATUS_COLORS, STATUS_LABELS } from "@/components/status";
 import { formatLocalDate } from "@/lib/format";
+import { coastBetween } from "@/lib/geo/coast";
+import { SHORE_SOURCES, driftKm, type Transport } from "@/lib/model/exposure";
+import { useSelection } from "@/components/Selection";
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
 /**
@@ -33,22 +44,59 @@ const TRAIL_FADE_ALPHA = 0.84;
 const SPEED_FULL_BRIGHT_MS = 0.4;
 const STATIONS_SOURCE = "stations";
 const SOURCES_SOURCE = "pollution-sources";
+const DRIFT_SOURCE = "drift";
+/** Seaward offset of the drift line, px, so it runs beside the beach dots rather than under them. */
+const DRIFT_OFFSET_PX = 9;
+/** Half-length of the drift drawn either side of a source when transport is slack, km. */
+const SLACK_DRIFT_KM = 0.8;
+const SELECT_ZOOM = 12;
+const SELECT_EASE_MS = 900;
 
 /**
  * The stock dark basemap paints land and water within 15 RGB points of each
  * other, which hides the coastline. These overrides restore the land/water
  * contrast that a coastal map depends on.
  */
-const BASEMAP_BACKGROUND = "#233240";
+const BASEMAP_BACKGROUND = "#17242f";
 const BASEMAP_FILL_OVERRIDES: [layer: string, color: string][] = [
-  ["water", "#060f1c"],
-  ["landuse_residential", "#2a3a49"],
-  ["landcover_wood", "#243441"],
+  ["water", "#050d17"],
+  ["landuse_residential", "#1c2a37"],
+  ["landcover_wood", "#192833"],
 ];
+/** Roads compete with the currents for attention; they are context only. */
+const ROAD_LAYER = /road|highway|bridge|tunnel|transportation/;
+const ROAD_OPACITY = 0.4;
 
 interface Props {
   grid: CurrentGrid | null;
   stations: BeachStation[];
+  transport: Transport | null;
+}
+
+/**
+ * One line per source, ordered from the source outward so the gradient fades
+ * with distance. Offsets put it on the ocean side: west is left of a
+ * northbound line and right of a southbound one.
+ */
+function driftToGeoJson(transport: Transport | null): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  const line = (coords: [number, number][], northbound: boolean) =>
+    features.push({
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: coords },
+      properties: { offset: northbound ? -DRIFT_OFFSET_PX : DRIFT_OFFSET_PX },
+    });
+  for (const src of SHORE_SOURCES) {
+    if (!transport || transport.direction === "none") {
+      line(coastBetween(src.alongKm, src.alongKm + SLACK_DRIFT_KM), true);
+      line(coastBetween(src.alongKm - SLACK_DRIFT_KM, src.alongKm).reverse(), false);
+      continue;
+    }
+    const reach = driftKm(transport.speedMs);
+    if (transport.direction === "north") line(coastBetween(src.alongKm, src.alongKm + reach), true);
+    else line(coastBetween(src.alongKm - reach, src.alongKm).reverse(), false);
+  }
+  return { type: "FeatureCollection", features };
 }
 
 function stationsToGeoJson(stations: BeachStation[]): GeoJSON.FeatureCollection {
@@ -97,8 +145,8 @@ function popupNode(title: string, lines: string[]): HTMLElement {
 
 function speedColor(speedMs: number): string {
   const t = Math.min(1, speedMs / SPEED_FULL_BRIGHT_MS);
-  const light = 45 + 50 * t;
-  return `hsl(190 90% ${light}%)`;
+  const light = 40 + 45 * t;
+  return `hsl(173 52% ${light}%)`;
 }
 
 function tuneBasemap(map: MlMap): void {
@@ -108,6 +156,44 @@ function tuneBasemap(map: MlMap): void {
   for (const [layer, color] of BASEMAP_FILL_OVERRIDES) {
     if (map.getLayer(layer)) map.setPaintProperty(layer, "fill-color", color);
   }
+  for (const layer of map.getStyle().layers ?? []) {
+    if (layer.type === "line" && ROAD_LAYER.test(layer.id)) map.setPaintProperty(layer.id, "line-opacity", ROAD_OPACITY);
+  }
+}
+
+function addDriftLayers(map: MlMap, transport: Transport | null): void {
+  map.addSource(DRIFT_SOURCE, { type: "geojson", data: driftToGeoJson(transport), lineMetrics: true });
+  const fade = (alpha: number): ExpressionSpecification => [
+    "interpolate",
+    ["linear"],
+    ["line-progress"],
+    0,
+    `rgba(184, 134, 78, ${alpha})`,
+    0.7,
+    `rgba(184, 134, 78, ${alpha * 0.4})`,
+    1,
+    "rgba(184, 134, 78, 0)",
+  ];
+  map.addLayer(
+    {
+      id: "drift-glow",
+      type: "line",
+      source: DRIFT_SOURCE,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-width": 16, "line-blur": 10, "line-offset": ["get", "offset"], "line-gradient": fade(0.45) },
+    },
+    "sources-halo",
+  );
+  map.addLayer(
+    {
+      id: "drift-core",
+      type: "line",
+      source: DRIFT_SOURCE,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-width": 4, "line-offset": ["get", "offset"], "line-gradient": fade(0.95) },
+    },
+    "sources-halo",
+  );
 }
 
 /**
@@ -124,19 +210,19 @@ function addLabelMarkers(map: MlMap): void {
   }
 }
 
-function addStaticLayers(map: MlMap, stations: BeachStation[]): void {
+function addStaticLayers(map: MlMap, stations: BeachStation[], onSelect: (id: string) => void): void {
   map.addSource(SOURCES_SOURCE, { type: "geojson", data: sourcesToGeoJson() });
   map.addLayer({
     id: "sources-halo",
     type: "circle",
     source: SOURCES_SOURCE,
-    paint: { "circle-radius": 14, "circle-color": SOURCE_COLOR, "circle-opacity": 0.25 },
+    paint: { "circle-radius": 13, "circle-color": SOURCE_COLOR, "circle-opacity": 0.22 },
   });
   map.addLayer({
     id: "sources-dot",
     type: "circle",
     source: SOURCES_SOURCE,
-    paint: { "circle-radius": 5, "circle-color": SOURCE_COLOR, "circle-stroke-color": "#3b0764", "circle-stroke-width": 1.5 },
+    paint: { "circle-radius": 5, "circle-color": SOURCE_COLOR, "circle-stroke-color": "#07111c", "circle-stroke-width": 1.5 },
   });
   map.addSource(STATIONS_SOURCE, { type: "geojson", data: stationsToGeoJson(stations) });
   map.addLayer({
@@ -146,8 +232,20 @@ function addStaticLayers(map: MlMap, stations: BeachStation[]): void {
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 4, 13, 8],
       "circle-color": ["get", "color"],
-      "circle-stroke-color": "#0b0f14",
+      "circle-stroke-color": "#07111c",
       "circle-stroke-width": 1.5,
+    },
+  });
+  map.addLayer({
+    id: "stations-selected",
+    type: "circle",
+    source: STATIONS_SOURCE,
+    filter: ["==", ["get", "id"], ""],
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 8, 13, 13],
+      "circle-color": "rgba(0, 0, 0, 0)",
+      "circle-stroke-color": "#e6edf3",
+      "circle-stroke-width": 1.75,
     },
   });
 
@@ -155,6 +253,7 @@ function addStaticLayers(map: MlMap, stations: BeachStation[]): void {
     const f = e.features?.[0];
     if (!f || f.geometry.type !== "Point") return;
     const p = f.properties as Record<string, string | null>;
+    if (p.id) onSelect(p.id);
     const status = p.status as BeachStation["status"];
     const lines = [p.beach ?? "", STATUS_LABELS[status]];
     if (p.issued && p.eventType) lines.push(`${p.eventType} since ${formatLocalDate(p.issued)}`);
@@ -178,12 +277,20 @@ function addStaticLayers(map: MlMap, stations: BeachStation[]): void {
   }
 }
 
-export default function CurrentsMap({ grid, stations }: Props) {
+export default function CurrentsMap({ grid, stations, transport }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const loadedRef = useRef(false);
   const stationsRef = useRef(stations);
+  const transportRef = useRef(transport);
+  const { selectedId, source, select } = useSelection();
+  const selectRef = useRef(select);
+  const selectedRef = useRef(selectedId);
+  useEffect(() => {
+    selectRef.current = select;
+    selectedRef.current = selectedId;
+  });
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -191,8 +298,8 @@ export default function CurrentsMap({ grid, stations }: Props) {
     const map = new MlMap({
       container: containerRef.current,
       style: STYLE_URL,
-      center: MAP_CENTER,
-      zoom: MAP_ZOOM,
+      bounds: MAP_BOUNDS,
+      fitBoundsOptions: { padding: 12 },
       attributionControl: { compact: true },
     });
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
@@ -203,8 +310,10 @@ export default function CurrentsMap({ grid, stations }: Props) {
     // on every source's first tiles and can stay pending on a slow basemap.
     map.on("style.load", () => {
       tuneBasemap(map);
-      addStaticLayers(map, stationsRef.current);
+      addStaticLayers(map, stationsRef.current, (id) => selectRef.current(id, "map"));
+      addDriftLayers(map, transportRef.current);
       addLabelMarkers(map);
+      map.setFilter("stations-selected", ["==", ["get", "id"], selectedRef.current ?? ""]);
       loadedRef.current = true;
     });
     mapRef.current = map;
@@ -222,6 +331,22 @@ export default function CurrentsMap({ grid, stations }: Props) {
     const src = map.getSource(STATIONS_SOURCE) as GeoJSONSource | undefined;
     src?.setData(stationsToGeoJson(stations));
   }, [stations]);
+
+  useEffect(() => {
+    transportRef.current = transport;
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    (map.getSource(DRIFT_SOURCE) as GeoJSONSource | undefined)?.setData(driftToGeoJson(transport));
+  }, [transport]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    map.setFilter("stations-selected", ["==", ["get", "id"], selectedId ?? ""]);
+    if (source !== "sidebar" || !selectedId) return;
+    const s = stationsRef.current.find((st) => st.id === selectedId);
+    if (s) map.easeTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), SELECT_ZOOM), duration: SELECT_EASE_MS });
+  }, [selectedId, source]);
 
   useEffect(() => {
     const map = mapRef.current;

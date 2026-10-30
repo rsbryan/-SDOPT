@@ -1,11 +1,12 @@
 import type { OutlookPoint } from "@/lib/model/outlook";
+import { directionRuns } from "@/lib/model/runs";
+import { msToKmh } from "@/lib/format";
+import { SEAGLASS, SOURCE_COLOR } from "@/components/status";
 
-const WIDTH = 340;
-const HEIGHT = 72;
+const WIDTH = 360;
+const HEIGHT = 76;
 const AXIS_Y = HEIGHT / 2;
 const MAX_SPEED_MS = 0.6;
-const NORTH_COLOR = "#22d3ee";
-const SOUTH_COLOR = "#f59e0b";
 const TZ = "America/Los_Angeles";
 
 interface Props {
@@ -16,8 +17,32 @@ function dayLabel(iso: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(new Date(iso));
 }
 
+function turnLabel(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric" }).format(new Date(iso));
+}
+
 function localDay(iso: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+}
+
+const MAX_RUNS_IN_SENTENCE = 4;
+const RUN_WORDS = { north: "north", south: "south", none: "nearly still" } as const;
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** "North until Sun 9 PM, then nearly still until Mon 3 AM, then south" in plain words. */
+function sentence(points: OutlookPoint[]): string {
+  const runs = directionRuns(points);
+  if (runs.length === 1) return `${capitalize(RUN_WORDS[runs[0].value])} for all five days`;
+  const shown = runs.slice(0, MAX_RUNS_IN_SENTENCE);
+  const parts = shown.map((r, i) => {
+    const lead = i ? "then " : "";
+    return i === runs.length - 1 ? `${lead}${RUN_WORDS[r.value]}` : `${lead}${RUN_WORDS[r.value]} until ${turnLabel(r.end)}`;
+  });
+  if (runs.length > shown.length) parts.push("then more changes");
+  return capitalize(parts.join(", "));
 }
 
 export default function TransportForecast({ points }: Props) {
@@ -32,36 +57,39 @@ export default function TransportForecast({ points }: Props) {
       lastDay = d;
     }
   });
+  const peak = points.reduce((m, p) => Math.max(m, Math.abs(p.estimate.speedMs)), 0);
   return (
-    <div className="mt-4">
-      <div className="flex items-baseline justify-between">
-        <div className="dt">5 day outlook</div>
-        <div className="text-[10px] text-slate-500">
-          <span style={{ color: NORTH_COLOR }}>up</span> north, <span style={{ color: SOUTH_COLOR }}>down</span> south
+    <div className="mt-5">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="eyebrow">Five-day transport</div>
+        <div className="text-[10.5px] text-fog">
+          <span style={{ color: SOURCE_COLOR }}>up</span> north, <span style={{ color: SEAGLASS }}>down</span> south
         </div>
       </div>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT + 14}`} className="mt-1 w-full" role="img" aria-label="Longshore transport forecast">
-        <line x1="0" x2={WIDTH} y1={AXIS_Y} y2={AXIS_Y} stroke="#334155" strokeWidth="1" />
+      <p className="mt-1 text-sm text-ink">{sentence(points)}.</p>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT + 14}`} className="mt-2 w-full" role="img" aria-label={`Longshore transport forecast, peak ${msToKmh(peak).toFixed(1)} km/h`}>
+        <line x1="0" x2={WIDTH} y1={AXIS_Y} y2={AXIS_Y} stroke="var(--hair)" strokeWidth="1" />
         {points.map((p, i) => {
           const v = Math.max(-1, Math.min(1, p.estimate.speedMs / MAX_SPEED_MS));
-          const h = Math.abs(v) * (AXIS_Y - 4);
-          const y = v >= 0 ? AXIS_Y - h : AXIS_Y;
+          const h = Math.max(1, Math.abs(v) * (AXIS_Y - 4));
+          const yTop = v >= 0 ? AXIS_Y - h : AXIS_Y;
           return (
             <rect
               key={p.time}
               x={i * slot + 1}
-              y={y}
+              y={yTop}
               width={Math.max(1, slot - 2)}
               height={h}
-              fill={v >= 0 ? NORTH_COLOR : SOUTH_COLOR}
-              opacity={0.85}
+              rx="1"
+              fill={v >= 0 ? SOURCE_COLOR : SEAGLASS}
+              opacity={p.estimate.direction === "none" ? 0.35 : 0.9}
             />
           );
         })}
         {dayStarts.map((d) => (
           <g key={d.label + d.x}>
-            <line x1={d.x} x2={d.x} y1={0} y2={HEIGHT} stroke="#1e293b" strokeWidth="1" />
-            <text x={d.x + 3} y={HEIGHT + 11} fill="#64748b" fontSize="10">
+            <line x1={d.x} x2={d.x} y1={0} y2={HEIGHT} stroke="var(--hair)" strokeWidth="1" strokeDasharray="2 3" />
+            <text x={d.x + 3} y={HEIGHT + 11} className="fill-fog font-mono text-[10px]">
               {d.label}
             </text>
           </g>

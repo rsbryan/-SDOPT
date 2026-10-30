@@ -1,8 +1,8 @@
 import type { WaveReport } from "@/lib/conditions";
 import type { TransportOutlook } from "@/lib/model/outlook";
-import type { AlongshoreDirection } from "@/lib/model/longshore";
 import { compassLabel } from "@/lib/geo/angles";
-import { formatLocalDateTime, metresToFeet, msToKmh } from "@/lib/format";
+import { formatLocalDateTime, metresToFeet } from "@/lib/format";
+import { SHORE_NORMAL_DEG } from "@/lib/config";
 import TransportForecast from "@/components/TransportForecast";
 
 interface Props {
@@ -11,25 +11,7 @@ interface Props {
   error?: string;
 }
 
-function headline(direction: AlongshoreDirection): string {
-  if (direction === "north") return "Northward";
-  if (direction === "south") return "Southward";
-  return "Weak";
-}
-
-function explanation(direction: AlongshoreDirection): string {
-  if (direction === "north") {
-    return "Waves are arriving from south of the shore normal, pushing surfzone water north from the Tijuana River and Punta Bandera toward Imperial Beach, Silver Strand and Coronado.";
-  }
-  if (direction === "south") {
-    return "Waves are arriving from north of the shore normal, pushing surfzone water south toward Playas de Tijuana. Imperial Beach is less exposed to the river plume under these conditions.";
-  }
-  return "Wave energy is close to shore-normal, so the surfzone conveyor is weak. Local sources and tides dominate.";
-}
-
 interface Summary {
-  direction: AlongshoreDirection;
-  speedMs: number;
   hs: number;
   tp: number;
   dp: number;
@@ -40,78 +22,66 @@ function summarize({ outlook, buoy }: Props): Summary | null {
   if (outlook) {
     const { now } = outlook;
     return {
-      direction: now.estimate.direction,
-      speedMs: now.estimate.speedMs,
       hs: now.hs,
       tp: now.tp,
       dp: now.dp,
-      caption: `${outlook.siteName}, ${formatLocalDateTime(now.time)}. CDIP MOP nearshore model at 10 m depth, including sheltering by Point Loma and the Coronado Islands. Speed from Komar-Inman on the modelled alongshore radiation stress. Not a surfzone model.`,
+      caption: `${outlook.siteName}, ${formatLocalDateTime(now.time)}. CDIP MOP nearshore model at 10 m depth, which includes sheltering by Point Loma and the Coronado Islands. Speed from Komar and Inman (1970) on the modelled alongshore radiation stress. Not a surfzone model: no beach profile, wind, tide or bar.`,
     };
   }
   if (buoy) {
-    const { spectrum, longshore } = buoy;
+    const { spectrum } = buoy;
     return {
-      direction: longshore.direction,
-      speedMs: longshore.speedMs,
       hs: spectrum.hs,
       tp: spectrum.tp,
       dp: spectrum.dp,
-      caption: `${spectrum.stationName} buoy, ${formatLocalDateTime(spectrum.time)}. Nearshore model unavailable; deep-water estimate without headland sheltering. Not a surfzone model.`,
+      caption: `${spectrum.stationName} buoy, ${formatLocalDateTime(spectrum.time)}. The nearshore model is unavailable, so this is a deep-water estimate without headland sheltering. Not a surfzone model.`,
     };
   }
   return null;
+}
+
+/** Signed angle of approach from the shore normal; positive means from the south side. */
+function approach(dp: number): number {
+  return ((dp - SHORE_NORMAL_DEG + 540) % 360) - 180;
 }
 
 export default function TransportCard(props: Props) {
   const s = summarize(props);
   if (!s) {
     return (
-      <section className="card">
-        <h2 className="card-title">Surfzone transport</h2>
-        <p className="text-sm text-slate-400">Wave data unavailable{props.error ? `: ${props.error}` : "."}</p>
+      <section>
+        <div className="eyebrow">The waves behind it</div>
+        <p className="mt-2 text-sm text-mist">Wave data unavailable{props.error ? `: ${props.error}` : "."}</p>
       </section>
     );
   }
-  const rotation = s.direction === "south" ? 180 : 0;
-  const speedKmh = Math.abs(msToKmh(s.speedMs));
+  const angle = approach(s.dp);
+  const side = Math.abs(angle) < 1 ? "straight onshore" : `${Math.abs(angle).toFixed(0)}° ${angle < 0 ? "south" : "north"} of straight onshore`;
   return (
-    <section className="card">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="card-title">Surfzone transport</h2>
-        <span className="badge">Heuristic</span>
-      </div>
-      <div className="mt-3 flex items-center gap-4">
-        <div
-          className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-cyan-500/15 text-3xl text-cyan-300"
-          style={{ transform: `rotate(${rotation}deg)`, opacity: s.direction === "none" ? 0.4 : 1 }}
-          aria-hidden
-        >
-          &uarr;
+    <section>
+      <div className="eyebrow">The waves behind it</div>
+      <dl className="mt-3 grid grid-cols-3 gap-3">
+        <div>
+          <dt className="text-xs text-fog">Height</dt>
+          <dd className="num mt-0.5 text-lg">{metresToFeet(s.hs).toFixed(1)} ft</dd>
         </div>
         <div>
-          <div className="text-xl font-semibold">{headline(s.direction)}</div>
-          <div className="text-sm text-slate-400">about {speedKmh.toFixed(1)} km/h along the beach</div>
-        </div>
-      </div>
-      <p className="mt-3 text-sm leading-relaxed text-slate-300">{explanation(s.direction)}</p>
-      <dl className="mt-4 grid grid-cols-3 gap-2 text-sm">
-        <div>
-          <dt className="dt">Waves</dt>
-          <dd>{metresToFeet(s.hs).toFixed(1)} ft</dd>
+          <dt className="text-xs text-fog">Period</dt>
+          <dd className="num mt-0.5 text-lg">{s.tp.toFixed(0)} s</dd>
         </div>
         <div>
-          <dt className="dt">Period</dt>
-          <dd>{s.tp.toFixed(0)} s</dd>
-        </div>
-        <div>
-          <dt className="dt">From</dt>
-          <dd>
+          <dt className="text-xs text-fog">From</dt>
+          <dd className="num mt-0.5 text-lg">
             {compassLabel(s.dp)} {s.dp.toFixed(0)}&deg;
           </dd>
         </div>
       </dl>
+      <p className="mt-3 text-sm leading-relaxed text-mist">
+        The beach faces {SHORE_NORMAL_DEG}&deg;, so these waves arrive {side}. Waves from the south side of that line
+        push surfzone water north toward Imperial Beach; waves from the north side push it south toward Mexico.
+      </p>
       {props.outlook && <TransportForecast points={props.outlook.points} />}
-      <p className="mt-3 text-xs text-slate-500">{s.caption}</p>
+      <p className="mt-3 text-xs leading-relaxed text-fog">{s.caption}</p>
     </section>
   );
 }

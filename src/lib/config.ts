@@ -10,8 +10,15 @@ export const REGION_BBOX = {
   maxLon: -117.05,
 } as const;
 
-export const MAP_CENTER: [number, number] = [-117.22, 32.60];
-export const MAP_ZOOM = 10.6;
+/**
+ * Initial view: the whole Silver Strand cell with open ocean to the west, where
+ * the radar currents are. Fitting bounds rather than a fixed zoom keeps the
+ * coast on screen on a narrow phone map as well as a wide desktop one.
+ */
+export const MAP_BOUNDS: [[number, number], [number, number]] = [
+  [-117.4, 32.43],
+  [-117.07, 32.71],
+];
 
 /** Direction (degrees true) that the beach faces, i.e. the outward shore normal. */
 export const SHORE_NORMAL_DEG = 267;

@@ -1,54 +1,95 @@
 import BeachList from "@/components/BeachList";
+import BeachPanel from "@/components/BeachPanel";
+import CoastStrip from "@/components/CoastStrip";
 import ConditionsStrip from "@/components/ConditionsStrip";
 import MapLegend from "@/components/MapLegend";
 import MapPanel from "@/components/MapPanel";
+import Masthead from "@/components/Masthead";
+import NowHeadline from "@/components/NowHeadline";
 import RiverCard from "@/components/RiverCard";
+import { SelectionProvider } from "@/components/Selection";
 import TransportCard from "@/components/TransportCard";
 import { getConditions } from "@/lib/conditions";
-import { formatLocalDateTime } from "@/lib/format";
-import RefreshConditions from "@/components/RefreshConditions";
+import { currentTransport } from "@/lib/model/current";
+import { toPanelStations } from "@/lib/stations";
 
 // Live data belongs to the request, not the deployment's build-time snapshot.
 export const dynamic = "force-dynamic";
+
+/** Imperial Beach Pier: the station most people mean when they ask about the plume. */
+const DEFAULT_STATION_CODE = "EH-030";
 
 export default async function Home() {
   const c = await getConditions();
   const grid = c.currents.ok ? c.currents.data : null;
   const stations = c.beaches.ok ? c.beaches.data.stations : [];
+  const panelStations = toPanelStations(stations);
+  const transport = currentTransport(c);
+  const points = c.outlook.ok ? c.outlook.data.points : [];
+  const defaultId =
+    stations.find((s) => s.stationId === DEFAULT_STATION_CODE)?.id ??
+    panelStations.find((s) => s.alongKm !== null)?.id ??
+    null;
 
   return (
-    <main className="flex min-h-screen flex-col lg:h-screen lg:flex-row">
-      <div className="relative h-[55vh] shrink-0 lg:h-full lg:flex-1">
-        <MapPanel grid={grid} stations={stations} />
-        <MapLegend />
-        {!c.currents.ok && (
-          <div className="absolute bottom-3 left-3 rounded bg-red-950/80 px-2 py-1 text-xs text-red-200">
-            Currents unavailable: {c.currents.error}
+    <SelectionProvider ids={panelStations.map((s) => s.id)} defaultId={defaultId}>
+      <main className="flex min-h-screen flex-col lg:h-screen lg:flex-row">
+        {/* On a phone the answer comes before the map; on a desktop it heads the sidebar. */}
+        <div className="divide-y divide-hair lg:hidden [&>*]:px-5 [&>*]:py-5">
+          <Masthead fetchedAt={c.fetchedAt} />
+          <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
+        </div>
+        <div className="relative h-[55vh] shrink-0 lg:h-full lg:flex-1">
+          <MapPanel grid={grid} stations={stations} transport={transport} />
+          <MapLegend />
+          {!c.currents.ok && (
+            <div className="absolute left-3 top-3 rounded-md border border-hair bg-abyss/85 px-2 py-1 text-xs text-closed">
+              Currents unavailable: {c.currents.error}
+            </div>
+          )}
+        </div>
+        <aside className="flex w-full flex-col divide-y divide-hair overflow-y-auto bg-abyss lg:w-[440px] lg:border-l lg:border-hair [&>*]:px-5 [&>*]:py-5">
+          <div className="hidden lg:block">
+            <Masthead fetchedAt={c.fetchedAt} />
           </div>
-        )}
-      </div>
-      <aside className="flex w-full flex-col gap-3 overflow-y-auto p-3 lg:w-[380px] lg:border-l lg:border-slate-800">
-        <RefreshConditions />
-        <TransportCard
-          outlook={c.outlook.ok ? c.outlook.data : null}
-          buoy={c.waves.ok ? c.waves.data : null}
-          error={c.outlook.ok ? undefined : c.outlook.error}
-        />
-        <ConditionsStrip
-          tides={c.tides.ok ? c.tides.data : null}
-          wind={c.wind.ok ? c.wind.data : null}
-          currents={grid}
-          now={c.fetchedAt}
-          tideError={c.tides.ok ? undefined : c.tides.error}
-          windError={c.wind.ok ? undefined : c.wind.error}
-        />
-        <RiverCard flow={c.river.ok ? c.river.data : null} error={c.river.ok ? undefined : c.river.error} />
-        <BeachList status={c.beaches.ok ? c.beaches.data : null} error={c.beaches.ok ? undefined : c.beaches.error} />
-        <footer className="px-1 pb-2 text-xs text-slate-600">
-          Updated {formatLocalDateTime(c.fetchedAt)}. Data: SCCOOS / NOAA HF radar, CDIP buoys and MOP model, NOAA CO-OPS, NWS, IBWC,
-          San Diego County DEH. Context only; swim decisions belong to the county status.
-        </footer>
-      </aside>
-    </main>
+          <div className="hidden lg:block">
+            <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
+          </div>
+          {panelStations.length > 0 ? (
+            <div>
+              <CoastStrip stations={panelStations} transport={transport} />
+            </div>
+          ) : null}
+          {panelStations.length > 0 ? (
+            <BeachPanel stations={panelStations} transport={transport} points={points} nowIso={c.fetchedAt} />
+          ) : (
+            <section>
+              <div className="eyebrow">County beach status</div>
+              <p className="mt-2 text-sm text-mist">Unavailable{c.beaches.ok ? "." : `: ${c.beaches.error}`}</p>
+            </section>
+          )}
+          <TransportCard
+            outlook={c.outlook.ok ? c.outlook.data : null}
+            buoy={c.waves.ok ? c.waves.data : null}
+            error={c.outlook.ok ? undefined : c.outlook.error}
+          />
+          <RiverCard flow={c.river.ok ? c.river.data : null} error={c.river.ok ? undefined : c.river.error} />
+          <ConditionsStrip
+            tides={c.tides.ok ? c.tides.data : null}
+            wind={c.wind.ok ? c.wind.data : null}
+            currents={grid}
+            now={c.fetchedAt}
+            tideError={c.tides.ok ? undefined : c.tides.error}
+            windError={c.wind.ok ? undefined : c.wind.error}
+          />
+          <BeachList stations={c.beaches.ok ? panelStations : null} error={c.beaches.ok ? undefined : c.beaches.error} />
+          <footer className="text-xs leading-relaxed text-fog">
+            Data: SCCOOS and NOAA HF radar, CDIP buoys and the MOP nearshore model, NOAA CO-OPS tides, NWS wind, IBWC river
+            telemetry, San Diego County DEH beach status. Every feed loads on its own, so one outage only blanks its own
+            section. SDOPT never says whether it is safe to swim; the county does.
+          </footer>
+        </aside>
+      </main>
+    </SelectionProvider>
   );
 }
