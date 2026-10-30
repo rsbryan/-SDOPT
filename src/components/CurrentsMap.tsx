@@ -49,7 +49,7 @@ const DRIFT_SOURCE = "drift";
 const DRIFT_OFFSET_PX = 9;
 /** Half-length of the drift drawn either side of a source when transport is slack, km. */
 const SLACK_DRIFT_KM = 0.8;
-const SELECT_ZOOM = 12;
+const SELECT_ZOOM = 11.6;
 const SELECT_EASE_MS = 900;
 
 /**

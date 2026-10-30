@@ -18,30 +18,35 @@ function dayLabel(iso: string): string {
 }
 
 function turnLabel(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "numeric" }).format(new Date(iso));
+  const d = new Date(iso);
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(d);
+  const hour = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric" }).format(d);
+  return `${day} ${hour}`;
 }
 
 function localDay(iso: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 }
 
-const MAX_RUNS_IN_SENTENCE = 4;
+const MAX_RUNS_IN_SENTENCE = 3;
 const RUN_WORDS = { north: "north", south: "south", none: "nearly still" } as const;
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** "North until Sun 9 PM, then nearly still until Mon 3 AM, then south" in plain words. */
+/**
+ * The next few turns in plain words, "North until Mon 7 AM, then nearly still
+ * until Mon 1 PM, then north". Later turns are left to the chart.
+ */
 function sentence(points: OutlookPoint[]): string {
   const runs = directionRuns(points);
   if (runs.length === 1) return `${capitalize(RUN_WORDS[runs[0].value])} for all five days`;
-  const shown = runs.slice(0, MAX_RUNS_IN_SENTENCE);
-  const parts = shown.map((r, i) => {
+  const parts = runs.slice(0, MAX_RUNS_IN_SENTENCE).map((r, i) => {
     const lead = i ? "then " : "";
-    return i === runs.length - 1 ? `${lead}${RUN_WORDS[r.value]}` : `${lead}${RUN_WORDS[r.value]} until ${turnLabel(r.end)}`;
+    const last = i === MAX_RUNS_IN_SENTENCE - 1 || i === runs.length - 1;
+    return last ? `${lead}${RUN_WORDS[r.value]}` : `${lead}${RUN_WORDS[r.value]} until ${turnLabel(r.end)}`;
   });
-  if (runs.length > shown.length) parts.push("then more changes");
   return capitalize(parts.join(", "));
 }
 
