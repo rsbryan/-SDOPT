@@ -8,19 +8,38 @@ going right now, and why does it hit Imperial Beach but not Ocean Beach?**
 
 ## What it shows
 
+- **The answer first.** One sentence on which way surfzone water is drifting,
+  how fast, and how far water leaving the Tijuana River mouth travels in 12
+  hours.
+- **The coast as one line.** A to-scale strip of the Silver Strand littoral
+  cell, from Punta Bandera to Coronado, with every county station coloured by
+  official status and the 12 hour drift from each shoreline source.
+- **Your beach.** Pick any county station to see its status and how long it has
+  held, where it sits relative to the sources right now, and a five day ribbon
+  of when it is downstream, upstream, or in slack water. The choice is
+  remembered.
 - **Animated surface currents** from the SCCOOS/NOAA HF radar network, drawn as
-  advected particles. Coverage stops roughly 2 km offshore, which is stated on
-  the map, because the surfzone conveyor that actually moves sewage along the
-  beach is not in this dataset.
+  advected particles, with the same drift drawn along the shore. Radar coverage
+  stops roughly 2 km offshore, which is stated on the map, because the surfzone
+  conveyor that moves sewage along the beach is not in this dataset. The newest
+  radar hour often arrives half filled, so the map uses the newest hour with at
+  least half the coverage of the best recent one, and falls back from the 1 km
+  grid to the 2 km grid when the mirror drops the 1 km product.
 - **Surfzone transport direction** north or south, the mechanism that explains
   why south swell carries the Tijuana River and Punta Bandera plumes north to
   Imperial Beach, Silver Strand and Coronado, and why northwest swell sends them
   south to Playas de Tijuana instead.
-- **Five day transport outlook** from the CDIP MOP nearshore wave model.
+- **Five day transport outlook** from the CDIP MOP nearshore wave model, with
+  the next few turns written out.
 - **Tijuana River discharge** at the international boundary, with a 72 hour trend.
-- **Official county beach status** for every south county station, which is the
+- **Official county beach status** for every station, which is the
   authoritative call on whether to swim.
 - Tide, wind, and the observation time of every feed.
+
+Drift distances and the per-beach exposure (`src/lib/model/exposure.ts`) are
+geometry on top of the transport heuristic: which way water at each source is
+moving and how far it gets along the coastline in `src/lib/geo/coast.ts`. They
+are never a water quality prediction.
 
 ## Model ladder
 
