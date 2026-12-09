@@ -3,7 +3,7 @@ import { MAP_BOUNDS } from "@/lib/config";
 import { DEG } from "@/lib/geo/angles";
 import { pointOffshore } from "@/lib/geo/coast";
 import { SHORE_SOURCES, type Transport } from "@/lib/model/exposure";
-import { ParticleSystem } from "@/lib/particles";
+import { ParticleSystem, sampleableQuads } from "@/lib/particles";
 import { PlumeSystem } from "@/lib/plume";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 
@@ -17,7 +17,13 @@ const SIM_SECONDS_PER_REAL_SECOND = 6000;
 /** Ignore long gaps, so a backgrounded tab does not teleport every particle. */
 const MAX_FRAME_SECONDS = 0.05;
 
-const CURRENT_COUNT = 2400;
+const MAX_CURRENT_COUNT = 2400;
+/**
+ * Particles per grid square that has data. The radar often returns a small
+ * fraction of its grid, and a fixed count would pack every particle into
+ * those few squares as a scribble.
+ */
+const PARTICLES_PER_QUAD = 0.6;
 const CURRENT_LIFE_SECONDS = 5.5 * SIM_SECONDS_PER_REAL_SECOND;
 const CURRENT_FADE_SECONDS = 1 * SIM_SECONDS_PER_REAL_SECOND;
 const TRAIL_POINTS = 18;
@@ -87,14 +93,12 @@ function fitProjection(map: MlMap) {
 
 type Projection = ReturnType<typeof fitProjection>;
 
-function hasData(grid: CurrentGrid): boolean {
-  return grid.u.some((u, k) => Number.isFinite(u) && Number.isFinite(grid.v[k]));
-}
-
 function createCurrents(grid: CurrentGrid | null): ParticleSystem | null {
-  if (!grid || !hasData(grid)) return null;
+  if (!grid) return null;
+  const count = Math.min(MAX_CURRENT_COUNT, Math.round(sampleableQuads(grid) * PARTICLES_PER_QUAD));
+  if (count === 0) return null;
   return new ParticleSystem(grid, {
-    count: CURRENT_COUNT,
+    count,
     maxAgeSeconds: CURRENT_LIFE_SECONDS,
     fadeSeconds: CURRENT_FADE_SECONDS,
     trailLength: TRAIL_POINTS,

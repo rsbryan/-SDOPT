@@ -42,6 +42,24 @@ export function sampleField(grid: CurrentGrid, lon: number, lat: number): Veloci
   };
 }
 
+/**
+ * Number of grid squares with data at all four corners. Only these can carry a
+ * particle, so the count is the usable area of an hour's radar coverage.
+ */
+export function sampleableQuads(grid: CurrentGrid): number {
+  const nx = grid.lons.length;
+  const ny = grid.lats.length;
+  const has = (k: number) => Number.isFinite(grid.u[k]) && Number.isFinite(grid.v[k]);
+  let quads = 0;
+  for (let iy = 0; iy < ny - 1; iy++) {
+    for (let ix = 0; ix < nx - 1; ix++) {
+      const k = iy * nx + ix;
+      if (has(k) && has(k + 1) && has(k + nx) && has(k + nx + 1)) quads++;
+    }
+  }
+  return quads;
+}
+
 export interface ParticleSystemOptions {
   count: number;
   /**

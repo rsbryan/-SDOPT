@@ -11,6 +11,7 @@ import { SelectionProvider } from "@/components/Selection";
 import TransportCard from "@/components/TransportCard";
 import { getConditions } from "@/lib/conditions";
 import { currentTransport } from "@/lib/model/current";
+import { sampleableQuads } from "@/lib/particles";
 import { toPanelStations } from "@/lib/stations";
 
 // Live data belongs to the request, not the deployment's build-time snapshot.
@@ -18,10 +19,16 @@ export const dynamic = "force-dynamic";
 
 /** Imperial Beach Pier: the station most people mean when they ask about the plume. */
 const DEFAULT_STATION_CODE = "EH-030";
+/**
+ * Share of the radar grid's squares that carry data, below which the map says
+ * so. A good hour fills well over this even though part of the grid is land.
+ */
+const THIN_RADAR_SHARE = 0.15;
 
 export default async function Home() {
   const c = await getConditions();
   const grid = c.currents.ok ? c.currents.data : null;
+  const radarShare = grid ? sampleableQuads(grid) / ((grid.lons.length - 1) * (grid.lats.length - 1)) : 0;
   const stations = c.beaches.ok ? c.beaches.data.stations : [];
   const panelStations = toPanelStations(stations);
   const transport = currentTransport(c);
@@ -42,6 +49,12 @@ export default async function Home() {
         <div className="relative h-[55vh] shrink-0 lg:h-full lg:flex-1">
           <MapPanel grid={grid} stations={stations} transport={transport} />
           <MapLegend />
+          {grid && radarShare < THIN_RADAR_SHARE && (
+            <div className="absolute left-3 top-3 max-w-[calc(100%-4rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-1.5 text-xs text-mist backdrop-blur">
+              <span className="text-advisory">Thin radar coverage this hour.</span> Only {Math.max(1, Math.round(radarShare * 100))}% of
+              the offshore grid reported, so most of the ocean is blank.
+            </div>
+          )}
           {!c.currents.ok && (
             <div className="absolute left-3 top-3 max-w-[calc(100%-4rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-1.5 text-xs text-mist backdrop-blur">
               <span className="text-warning">Offshore radar is offline.</span> The plume drift along the beach is still modelled.

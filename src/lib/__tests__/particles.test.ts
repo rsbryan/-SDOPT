@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ParticleSystem, sampleField } from "@/lib/particles";
+import { ParticleSystem, sampleField, sampleableQuads } from "@/lib/particles";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 
 function uniformGrid(u: number, v: number): CurrentGrid {
@@ -38,6 +38,17 @@ describe("sampleField", () => {
     g.u[0] = 1;
     const mid = sampleField(g, -117.295, 32.5)!;
     expect(mid.u).toBeCloseTo(0.5);
+  });
+});
+
+describe("sampleableQuads", () => {
+  it("counts only squares with data at every corner", () => {
+    const g = uniformGrid(0.1, 0);
+    expect(sampleableQuads(g)).toBe(4);
+    g.u[0] = null;
+    expect(sampleableQuads(g)).toBe(3);
+    g.v[4] = NaN;
+    expect(sampleableQuads(g)).toBe(0);
   });
 });
 
