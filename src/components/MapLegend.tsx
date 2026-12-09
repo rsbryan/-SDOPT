@@ -20,11 +20,10 @@ export default function MapLegend() {
         Surface currents, HF radar (stops ~2 km offshore)
       </div>
       <div className="flex items-center gap-2 sm:mt-1">
-        <svg width="22" height="8" aria-hidden fill={SOURCE_COLOR}>
-          <circle cx="3" cy="4" r="2.4" />
-          <circle cx="9.5" cy="3" r="1.9" opacity="0.75" />
-          <circle cx="15" cy="5" r="1.5" opacity="0.5" />
-          <circle cx="20" cy="3.5" r="1.1" opacity="0.3" />
+        <svg width="22" height="8" aria-hidden stroke={SOURCE_COLOR} strokeWidth="1.6" strokeLinecap="round">
+          <path d="M1 2.5h6" />
+          <path d="M9 5.5h6" opacity="0.7" />
+          <path d="M16 2.5h5" opacity="0.4" />
         </svg>
         {DRIFT_HOURS} h surfzone drift from each source (heuristic)
       </div>

@@ -45,19 +45,19 @@ const TRAIL_PASSES = [
 ] as const;
 const CULL_MARGIN_PX = 40;
 
-const PLUME_PER_SOURCE = 170;
+const PLUME_PER_SOURCE = 90;
 const PLUME_RGB = "214, 152, 84";
-const PLUME_RADIUS_PX = 1.5;
-const PLUME_RADIUS_STEP_PX = 0.5;
-const PLUME_RADIUS_VARIANTS = 3;
-const PLUME_CORE_ALPHA = 0.62;
-const PLUME_GLOW_ALPHA = 0.1;
-const PLUME_GLOW_SCALE = 3;
-/** Parcels grow with zoom between these scales so the cloud stays a cloud up close. */
-const PLUME_REFERENCE_PX_PER_KM = 22;
-const PLUME_MIN_SCALE = 0.8;
-const PLUME_MAX_SCALE = 2.6;
-const KM_PER_DEG_LAT = 110.574;
+/**
+ * Each parcel is drawn as a streak covering the water it crossed in this much
+ * simulated time, so the plume reads in the same visual language as the
+ * currents and a still surfzone collapses to specks.
+ */
+const PLUME_TAIL_SECONDS = 0.45 * SIM_SECONDS_PER_REAL_SECOND;
+/** The same three-pass taper as the current trails, over fractions of the tail. */
+const PLUME_PASSES = [
+  { fraction: 1, alpha: 0.22, width: 1.2 },
+  { fraction: 0.45, alpha: 0.5, width: 1.6 },
+] as const;
 
 /** Steps run before the single still frame shown when motion is reduced. */
 const STILL_FRAME_STEPS = TRAIL_POINTS * 2;
@@ -87,7 +87,6 @@ function fitProjection(map: MlMap) {
   return {
     x: (lon: number) => a.x + (lon - sw[0]) * ax,
     y: (lat: number) => a.y + (mercatorY(lat) - mercatorY(sw[1])) * ay,
-    pxPerKm: Math.abs((b.y - a.y) / ((ne[1] - sw[1]) * KM_PER_DEG_LAT)),
   };
 }
 
@@ -171,26 +170,23 @@ class CurrentsRenderer {
 }
 
 function drawPlume(ctx: CanvasRenderingContext2D, plume: PlumeSystem, p: Projection): void {
-  const scale = Math.max(PLUME_MIN_SCALE, Math.min(PLUME_MAX_SCALE, p.pxPerKm / PLUME_REFERENCE_PX_PER_KM));
-  // Additive blending lets parcels pile up into a bright core at the source.
-  ctx.globalCompositeOperation = "lighter";
-  for (let i = 0; i < plume.count; i++) {
-    const alpha = plume.alpha[i];
-    if (alpha <= 0) continue;
-    const [lon, lat] = pointOffshore(plume.alongKm[i], plume.offshoreKm[i]);
-    const x = p.x(lon);
-    const y = p.y(lat);
-    const r = (PLUME_RADIUS_PX + (i % PLUME_RADIUS_VARIANTS) * PLUME_RADIUS_STEP_PX) * scale;
-    ctx.fillStyle = `rgba(${PLUME_RGB}, ${alpha * PLUME_GLOW_ALPHA})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r * PLUME_GLOW_SCALE, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = `rgba(${PLUME_RGB}, ${alpha * PLUME_CORE_ALPHA})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+  ctx.lineCap = "round";
+  for (const pass of PLUME_PASSES) {
+    ctx.lineWidth = pass.width;
+    for (let level = 1; level <= ALPHA_LEVELS; level++) {
+      ctx.strokeStyle = `rgba(${PLUME_RGB}, ${(pass.alpha * level) / ALPHA_LEVELS})`;
+      ctx.beginPath();
+      for (let i = 0; i < plume.count; i++) {
+        if (Math.ceil(plume.alpha[i] * ALPHA_LEVELS) !== level) continue;
+        const tailKm = plume.velocityKmPerSecond(i) * PLUME_TAIL_SECONDS * pass.fraction;
+        const [headLon, headLat] = pointOffshore(plume.alongKm[i], plume.offshoreKm[i]);
+        const [tailLon, tailLat] = pointOffshore(plume.alongKm[i] - tailKm, plume.offshoreKm[i]);
+        ctx.moveTo(p.x(headLon), p.y(headLat));
+        ctx.lineTo(p.x(tailLon), p.y(tailLat));
+      }
+      ctx.stroke();
+    }
   }
-  ctx.globalCompositeOperation = "source-over";
 }
 
 /**

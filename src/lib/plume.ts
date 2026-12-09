@@ -6,14 +6,15 @@ const M_PER_KM = 1000;
 /** A parcel lives for the drift horizon, so the cloud ends where the drift band does. */
 export const PLUME_LIFETIME_SECONDS = DRIFT_HOURS * SECONDS_PER_HOUR;
 /**
- * Alongshore spread a parcel picks up over its lifetime, km (one standard
- * deviation). It keeps a slack surfzone visibly pooled around the source and
- * stops a moving one from marching in ranks.
+ * Alongshore spread a parcel picks up over its lifetime on top of the drift,
+ * km (one standard deviation). Each parcel gets its own steady share of it at
+ * release, so a slack surfzone pools visibly around the source without any
+ * parcel jittering from frame to frame.
  */
 const ALONG_SPREAD_KM = 0.8;
 /** Parcels enter the water in a band this wide beside the shore, km. */
-const OFFSHORE_MIN_KM = 0.12;
-const OFFSHORE_MAX_KM = 0.75;
+const OFFSHORE_MIN_KM = 0.1;
+const OFFSHORE_MAX_KM = 0.6;
 /** Each parcel moves at its own fraction of the modelled speed, so the front is ragged. */
 const SPEED_FACTOR_MIN = 0.55;
 const SPEED_FACTOR_MAX = 1;
@@ -43,6 +44,7 @@ export class PlumeSystem {
   readonly alpha: Float32Array;
   private readonly age: Float64Array;
   private readonly speedFactor: Float64Array;
+  private readonly spreadKmPerSecond: Float64Array;
   private readonly sourceKm: Float64Array;
   private readonly random: () => number;
 
@@ -58,6 +60,7 @@ export class PlumeSystem {
     this.alpha = new Float32Array(this.count);
     this.age = new Float64Array(this.count);
     this.speedFactor = new Float64Array(this.count);
+    this.spreadKmPerSecond = new Float64Array(this.count);
     this.sourceKm = new Float64Array(this.count);
     for (let i = 0; i < this.count; i++) {
       this.sourceKm[i] = sources[Math.floor(i / opts.perSource)].alongKm;
@@ -74,14 +77,18 @@ export class PlumeSystem {
     const r = this.random();
     this.offshoreKm[i] = OFFSHORE_MIN_KM + r * r * (OFFSHORE_MAX_KM - OFFSHORE_MIN_KM);
     this.speedFactor[i] = SPEED_FACTOR_MIN + this.random() * (SPEED_FACTOR_MAX - SPEED_FACTOR_MIN);
+    this.spreadKmPerSecond[i] = (((this.random() - 0.5) / UNIFORM_SD) * ALONG_SPREAD_KM) / PLUME_LIFETIME_SECONDS;
     this.age[i] = 0;
     this.alpha[i] = 0;
   }
 
+  /** Signed alongshore speed of parcel i, km per simulated second, positive northward. */
+  velocityKmPerSecond(i: number): number {
+    return (this.transport.speedMs * this.speedFactor[i]) / M_PER_KM + this.spreadKmPerSecond[i];
+  }
+
   private advance(i: number, dtSeconds: number): void {
-    const driftKm = (this.transport.speedMs * this.speedFactor[i] * dtSeconds) / M_PER_KM;
-    const kick = ((this.random() - 0.5) / UNIFORM_SD) * ALONG_SPREAD_KM * Math.sqrt(dtSeconds / PLUME_LIFETIME_SECONDS);
-    this.alongKm[i] += driftKm + kick;
+    this.alongKm[i] += this.velocityKmPerSecond(i) * dtSeconds;
     this.age[i] += dtSeconds;
     const life = this.age[i] / PLUME_LIFETIME_SECONDS;
     this.alpha[i] = Math.max(0, Math.min(1, life / FADE_IN_FRACTION) * (1 - life));

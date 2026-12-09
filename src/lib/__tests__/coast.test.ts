@@ -30,7 +30,7 @@ describe("cell coastline", () => {
   it("clamps to the ends", () => {
     const [sLon, sLat] = pointAlongCoast(-5);
     const [nLon, nLat] = pointAlongCoast(COAST_LENGTH_KM + 5);
-    expect(sLon).toBeCloseTo(-117.102, 6);
+    expect(sLon).toBeCloseTo(-117.1075, 6);
     expect(sLat).toBeCloseTo(32.446, 6);
     expect(nLon).toBeCloseTo(-117.1943, 6);
     expect(nLat).toBeCloseTo(32.6856, 6);

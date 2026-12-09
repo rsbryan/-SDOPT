@@ -4,14 +4,24 @@
  * polyline of [lon, lat] vertices. Surfzone water travels along this line, so
  * distances "along the beach" are measured on it rather than as the crow
  * flies. Vertices north of the border sit on county sampling stations; the
- * Mexican stretch is traced from the basemap shoreline.
+ * Mexican stretch follows the OpenStreetMap coastline.
  */
 export const CELL_COAST: readonly [number, number][] = [
-  [-117.102, 32.446],
-  [-117.108, 32.462],
-  [-117.114, 32.482],
-  [-117.119, 32.502],
-  [-117.122, 32.52],
+  [-117.1075, 32.446],
+  [-117.1128, 32.4506],
+  [-117.1137, 32.4559],
+  [-117.1154, 32.4593],
+  [-117.1171, 32.4638],
+  [-117.1199, 32.4685],
+  [-117.1205, 32.4732],
+  [-117.121, 32.4799],
+  [-117.1238, 32.4846],
+  [-117.1242, 32.492],
+  [-117.1236, 32.4999],
+  [-117.124, 32.5036],
+  [-117.1246, 32.5096],
+  [-117.1241, 32.5162],
+  [-117.1242, 32.5248],
   [-117.1243, 32.5343],
   [-117.1252, 32.5434],
   [-117.1285, 32.553],
