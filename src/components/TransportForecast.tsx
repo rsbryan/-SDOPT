@@ -7,6 +7,8 @@ const WIDTH = 360;
 const HEIGHT = 76;
 const AXIS_Y = HEIGHT / 2;
 const MAX_SPEED_MS = 0.6;
+/** A partial first day narrower than this would print its label under the next one. */
+const MIN_DAY_LABEL_GAP = 26;
 const TZ = "America/Los_Angeles";
 
 interface Props {
@@ -91,12 +93,14 @@ export default function TransportForecast({ points }: Props) {
             />
           );
         })}
-        {dayStarts.map((d) => (
+        {dayStarts.map((d, i) => (
           <g key={d.label + d.x}>
             <line x1={d.x} x2={d.x} y1={0} y2={HEIGHT} stroke="var(--hair)" strokeWidth="1" strokeDasharray="2 3" />
-            <text x={d.x + 3} y={HEIGHT + 11} className="fill-fog font-mono text-[10px]">
-              {d.label}
-            </text>
+            {(i === dayStarts.length - 1 || dayStarts[i + 1].x - d.x >= MIN_DAY_LABEL_GAP) && (
+              <text x={d.x + 3} y={HEIGHT + 11} className="fill-fog font-mono text-[10px]">
+                {d.label}
+              </text>
+            )}
           </g>
         ))}
       </svg>

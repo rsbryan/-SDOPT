@@ -9,6 +9,8 @@ import { EXPOSURE_COLORS, STATUS_COLORS, STATUS_LABELS } from "@/components/stat
 import { useSelection } from "@/components/Selection";
 
 const TZ = "America/Los_Angeles";
+/** A partial first day narrower than this would print its label under the next one. */
+const MIN_DAY_LABEL_GAP_PERCENT = 8;
 const RIBBON_LABEL: Partial<Record<ExposureKind, string>> = {
   downstream: "downstream of a source",
   atSource: "at a source",
@@ -60,11 +62,13 @@ function Ribbon({ alongKm, points }: { alongKm: number; points: OutlookPoint[] }
         ))}
       </div>
       <div className="relative mt-1 h-4">
-        {days.map((d) => (
+        {days
+          .filter((d, i) => i === days.length - 1 || days[i + 1].left - d.left >= MIN_DAY_LABEL_GAP_PERCENT)
+          .map((d) => (
           <span key={d.label + d.left} className="num absolute text-[10px] text-fog" style={{ left: `${d.left}%` }}>
             {d.label}
           </span>
-        ))}
+          ))}
       </div>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-mist">
         {kinds.map((k) => (

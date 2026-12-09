@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COAST_LENGTH_KM, coastBetween, pointAlongCoast, projectOntoCoast } from "@/lib/geo/coast";
+import { COAST_LENGTH_KM, coastBetween, pointAlongCoast, pointOffshore, projectOntoCoast } from "@/lib/geo/coast";
 
 describe("cell coastline", () => {
   it("runs roughly 28 km from Punta Bandera to Coronado North Beach", () => {
@@ -42,5 +42,21 @@ describe("cell coastline", () => {
     expect(a).toEqual(b);
     expect(projectOntoCoast(...a[0]).alongKm).toBeCloseTo(10, 1);
     expect(projectOntoCoast(...a[a.length - 1]).alongKm).toBeCloseTo(14, 1);
+  });
+});
+
+describe("pointOffshore", () => {
+  it("sits the asked distance from the coast, on the ocean side", () => {
+    for (const alongKm of [0, 5, 12.3, 20, COAST_LENGTH_KM]) {
+      const [lon, lat] = pointOffshore(alongKm, 0.5);
+      const [coastLon] = pointAlongCoast(alongKm);
+      expect(lon).toBeLessThan(coastLon);
+      expect(projectOntoCoast(lon, lat).offsetKm).toBeGreaterThan(0.4);
+      expect(projectOntoCoast(lon, lat).offsetKm).toBeLessThanOrEqual(0.5 + 1e-9);
+    }
+  });
+
+  it("is the coast itself at zero distance", () => {
+    expect(pointOffshore(10, 0)).toEqual(pointAlongCoast(10));
   });
 });

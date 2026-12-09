@@ -116,3 +116,60 @@ describe("ParticleSystem lifetime", () => {
     expect(coarse.lon[0]).toBeGreaterThan(start);
   });
 });
+
+describe("ParticleSystem trails and fades", () => {
+  const opts = { count: 1, maxAgeSeconds: 1000, fadeSeconds: 100, trailLength: 3, trailIntervalSeconds: 10, random: () => 0.5 };
+
+  it("records past positions newest first and caps the trail length", () => {
+    const ps = new ParticleSystem(uniformGrid(0.0001, 0), opts);
+    const visited: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      visited.push(ps.lon[0]);
+      ps.step(10);
+    }
+    expect(ps.trailCount[0]).toBe(3);
+    const newest = (ps.trailHead - 1 + ps.trailLength) % ps.trailLength;
+    const oldest = ps.trailHead % ps.trailLength;
+    expect(ps.trailLon[newest]).toBe(visited[4]);
+    expect(ps.trailLon[oldest]).toBe(visited[2]);
+    expect(ps.lon[0]).toBeGreaterThan(visited[4]);
+  });
+
+  it("only records once the trail interval has elapsed", () => {
+    const ps = new ParticleSystem(uniformGrid(0.0001, 0), opts);
+    ps.step(4);
+    ps.step(4);
+    expect(ps.trailCount[0]).toBe(0);
+    ps.step(4);
+    expect(ps.trailCount[0]).toBe(1);
+  });
+
+  it("fades in from spawn and out before the lifetime ends", () => {
+    // A constant 0.5 draw starts the particle at half its lifetime: fully opaque.
+    const ps = new ParticleSystem(uniformGrid(0.0001, 0), opts);
+    ps.step(1);
+    expect(ps.alpha[0]).toBe(1);
+    ps.step(449);
+    expect(ps.alpha[0]).toBeCloseTo(0.5);
+    ps.step(60);
+    // Past its lifetime: the next step respawns it at age zero, invisible.
+    ps.step(1);
+    expect(ps.alpha[0]).toBe(0);
+    expect(ps.trailCount[0]).toBe(0);
+    ps.step(50);
+    expect(ps.alpha[0]).toBeCloseTo(0.5);
+  });
+
+  it("holds a particle that leaves the coverage and fades it out instead of dropping it", () => {
+    // 1 m/s east crosses the 2 km wide grid well inside the lifetime.
+    const ps = new ParticleSystem(uniformGrid(1, 0), { ...opts, maxAgeSeconds: 1e6, fadeSeconds: 1000 });
+    for (let i = 0; i < 400 && sampleField(uniformGrid(1, 0), ps.lon[0], ps.lat[0]); i++) ps.step(10);
+    const edge = ps.lon[0];
+    ps.step(10);
+    expect(ps.lon[0]).toBe(edge);
+    expect(ps.alpha[0]).toBeGreaterThan(0.9);
+    ps.step(500);
+    expect(ps.lon[0]).toBe(edge);
+    expect(ps.alpha[0]).toBeLessThan(0.55);
+  });
+});

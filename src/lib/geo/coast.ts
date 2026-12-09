@@ -99,6 +99,23 @@ export function pointAlongCoast(alongKm: number): [number, number] {
   return CELL_COAST[CELL_COAST.length - 1] as [number, number];
 }
 
+/** Half-width of the stretch the shore tangent is averaged over, so it turns smoothly past a vertex. */
+const TANGENT_WINDOW_KM = 0.5;
+
+/**
+ * The [lon, lat] point a distance seaward of the coast, measured square to the
+ * local shoreline. The ocean is on the left of a northbound traveller here.
+ */
+export function pointOffshore(alongKm: number, offshoreKm: number): [number, number] {
+  const at = toKm(pointAlongCoast(alongKm));
+  const behind = toKm(pointAlongCoast(alongKm - TANGENT_WINDOW_KM));
+  const ahead = toKm(pointAlongCoast(alongKm + TANGENT_WINDOW_KM));
+  const tx = ahead.x - behind.x;
+  const ty = ahead.y - behind.y;
+  const len = Math.hypot(tx, ty);
+  return toLonLat({ x: at.x - (ty / len) * offshoreKm, y: at.y + (tx / len) * offshoreKm });
+}
+
 /** The coastline between two along-coast distances, as [lon, lat] vertices. */
 export function coastBetween(fromKm: number, toKm: number): [number, number][] {
   const lo = Math.max(0, Math.min(fromKm, toKm));

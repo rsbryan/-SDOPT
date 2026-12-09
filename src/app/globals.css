@@ -38,6 +38,8 @@
   --color-advisory: var(--advisory);
   --color-warning: var(--warning);
   --color-closed: var(--closed);
+  /* Ultrawide monitors, where the sidebar splits into two columns. */
+  --breakpoint-wide: 112.5rem;
   --font-sans: var(--font-archivo);
   --font-mono: var(--font-plex-mono);
 }
@@ -90,19 +92,22 @@ body {
   vertical-align: middle;
 }
 
-/* Chevrons that travel along the drift band on the coast strip. */
-@keyframes drift-north {
-  from { transform: translateY(0); }
-  to { transform: translateY(-12px); }
+/* Streaks that run down each drift lane on the coast strip, one dash period per cycle. */
+@keyframes lane-flow {
+  to { stroke-dashoffset: -16px; }
 }
-@keyframes drift-south {
-  from { transform: translateY(0); }
-  to { transform: translateY(12px); }
+.lane-streak {
+  stroke-dasharray: 3 13;
+  animation: lane-flow var(--drift-period, 1.6s) linear infinite;
 }
-.drift-north { animation: drift-north var(--drift-period, 1.6s) linear infinite; }
-.drift-south { animation: drift-south var(--drift-period, 1.6s) linear infinite; }
+/* A still surfzone has no direction to show, so its lane only breathes. */
+@keyframes lane-still {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+.lane-still { animation: lane-still 2.4s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) {
-  .drift-north, .drift-south { animation: none; }
+  .lane-streak, .lane-still { animation: none; }
 }
 
 select.beach-select {
@@ -164,4 +169,26 @@ select.beach-select:focus-visible {
   text-shadow: 0 0 4px var(--abyss), 0 0 8px var(--abyss);
   pointer-events: none;
   white-space: nowrap;
+}
+
+/* A slow ring off each source marker: the one place on the map that is always discharging. */
+@keyframes source-pulse {
+  from { transform: scale(0.35); opacity: 0.7; }
+  to { transform: scale(1); opacity: 0; }
+}
+.map-source-pulse {
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+}
+.map-source-pulse::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--plume);
+  border-radius: 9999px;
+  animation: source-pulse 3.2s cubic-bezier(0.2, 0.6, 0.35, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-source-pulse::before { animation: none; opacity: 0; }
 }

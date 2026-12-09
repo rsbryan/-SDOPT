@@ -47,41 +47,64 @@ export interface ParticleSystemOptions {
   /**
    * Lifetime in simulated seconds before a particle is respawned elsewhere.
    *
-   * Kept short on purpose. The field is a single hourly snapshot, so a
-   * long-lived particle traces out a whole streamline of a frozen flow and the
-   * cloud collects in convergence zones, leaving voids that look like missing
-   * data. Frequent respawning keeps the coverage even and shows local flow
-   * direction rather than an entire trajectory.
+   * The field is a single hourly snapshot, so a particle that lives too long
+   * traces a whole streamline of a frozen flow and the cloud collects in
+   * convergence zones, leaving voids that look like missing data. One that
+   * lives too briefly never draws a readable trail. Respawning every few
+   * seconds of animation keeps coverage even and the motion legible.
    */
   maxAgeSeconds: number;
+  /** Simulated seconds over which a particle fades in after spawning and out before it dies. */
+  fadeSeconds?: number;
+  /** Past positions kept per particle for drawing a trail. Zero keeps none. */
+  trailLength?: number;
+  /** Simulated seconds between recorded trail positions. */
+  trailIntervalSeconds?: number;
   random?: () => number;
 }
 
 /**
  * Advects massless particles through a static current grid. Positions are in
  * degrees; velocities in m/s are converted with a local metres-per-degree.
+ *
+ * Trails are ring buffers that share one write index, because every particle
+ * records on the same cadence. `trailCount[i]` says how many of particle i's
+ * slots are valid; the newest is at `trailHead - 1`, older ones before it.
  */
 export class ParticleSystem {
   readonly count: number;
   readonly lon: Float64Array;
   readonly lat: Float64Array;
-  readonly prevLon: Float64Array;
-  readonly prevLat: Float64Array;
   readonly speed: Float64Array;
+  /** Opacity from the fade in and out, 0 to 1. */
+  readonly alpha: Float32Array;
+  readonly trailLength: number;
+  readonly trailLon: Float64Array;
+  readonly trailLat: Float64Array;
+  readonly trailCount: Uint16Array;
+  trailHead = 0;
   private readonly age: Float64Array;
   private readonly validCells: number[];
   private readonly maxAgeSeconds: number;
+  private readonly fadeSeconds: number;
+  private readonly trailIntervalSeconds: number;
+  private sinceTrailSeconds = 0;
   private readonly random: () => number;
 
   constructor(private readonly grid: CurrentGrid, opts: ParticleSystemOptions) {
     this.count = opts.count;
     this.maxAgeSeconds = opts.maxAgeSeconds;
+    this.fadeSeconds = Math.min(opts.fadeSeconds ?? 0, opts.maxAgeSeconds / 2);
+    this.trailLength = opts.trailLength ?? 0;
+    this.trailIntervalSeconds = opts.trailIntervalSeconds ?? 0;
     this.random = opts.random ?? Math.random;
     this.lon = new Float64Array(opts.count);
     this.lat = new Float64Array(opts.count);
-    this.prevLon = new Float64Array(opts.count);
-    this.prevLat = new Float64Array(opts.count);
     this.speed = new Float64Array(opts.count);
+    this.alpha = new Float32Array(opts.count);
+    this.trailLon = new Float64Array(opts.count * this.trailLength);
+    this.trailLat = new Float64Array(opts.count * this.trailLength);
+    this.trailCount = new Uint16Array(opts.count);
     this.age = new Float64Array(opts.count);
     this.validCells = [];
     for (let k = 0; k < grid.u.length; k++) {
@@ -100,28 +123,54 @@ export class ParticleSystem {
     const dy = lats.length > 1 ? lats[1] - lats[0] : 0;
     this.lon[i] = lons[ix] + (this.random() - 0.5) * dx;
     this.lat[i] = lats[iy] + (this.random() - 0.5) * dy;
-    this.prevLon[i] = this.lon[i];
-    this.prevLat[i] = this.lat[i];
     this.speed[i] = 0;
+    this.alpha[i] = 0;
+    this.trailCount[i] = 0;
     // Stagger initial ages so the whole cloud does not respawn in lockstep.
     this.age[i] = randomAge ? this.random() * this.maxAgeSeconds : 0;
   }
 
+  private fade(age: number): number {
+    if (this.fadeSeconds === 0) return 1;
+    return Math.max(0, Math.min(1, age / this.fadeSeconds, (this.maxAgeSeconds - age) / this.fadeSeconds));
+  }
+
   /** Advance every particle by dtSeconds of simulated time. */
   step(dtSeconds: number): void {
+    this.sinceTrailSeconds += dtSeconds;
+    const record = this.trailLength > 0 && this.sinceTrailSeconds >= this.trailIntervalSeconds;
+    if (record) this.sinceTrailSeconds = 0;
+    const fadeOutStart = this.maxAgeSeconds - this.fadeSeconds;
     for (let i = 0; i < this.count; i++) {
-      const vel = sampleField(this.grid, this.lon[i], this.lat[i]);
-      if (vel === null || this.age[i] >= this.maxAgeSeconds) {
+      if (this.age[i] >= this.maxAgeSeconds) {
         this.respawn(i, false);
         continue;
       }
-      this.prevLon[i] = this.lon[i];
-      this.prevLat[i] = this.lat[i];
-      const mPerDegLon = METERS_PER_DEG_LAT * Math.cos(this.lat[i] * DEG);
-      this.lon[i] += (vel.u * dtSeconds) / mPerDegLon;
-      this.lat[i] += (vel.v * dtSeconds) / METERS_PER_DEG_LAT;
-      this.speed[i] = Math.hypot(vel.u, vel.v);
+      const vel = sampleField(this.grid, this.lon[i], this.lat[i]);
+      if (vel === null && this.speed[i] === 0) {
+        // It never moved, so nothing is drawn and nothing needs fading out.
+        this.respawn(i, false);
+        continue;
+      }
+      if (record) {
+        const slot = i * this.trailLength + this.trailHead;
+        this.trailLon[slot] = this.lon[i];
+        this.trailLat[slot] = this.lat[i];
+        if (this.trailCount[i] < this.trailLength) this.trailCount[i]++;
+      }
+      if (vel === null) {
+        // Ran off the edge of the radar coverage. Hold still and fade out
+        // rather than vanish, which reads as flicker along the boundary.
+        this.age[i] = Math.max(this.age[i], fadeOutStart);
+      } else {
+        const mPerDegLon = METERS_PER_DEG_LAT * Math.cos(this.lat[i] * DEG);
+        this.lon[i] += (vel.u * dtSeconds) / mPerDegLon;
+        this.lat[i] += (vel.v * dtSeconds) / METERS_PER_DEG_LAT;
+        this.speed[i] = Math.hypot(vel.u, vel.v);
+      }
       this.age[i] += dtSeconds;
+      this.alpha[i] = this.fade(this.age[i]);
     }
+    if (record) this.trailHead = (this.trailHead + 1) % this.trailLength;
   }
 }

@@ -12,7 +12,7 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 import { MAP_BOUNDS, POLLUTION_SOURCES } from "@/lib/config";
-import { ParticleSystem } from "@/lib/particles";
+import { startFlowLayer } from "@/components/map/flowLayer";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 import type { BeachStation } from "@/lib/sources/beaches";
 import { SOURCE_COLOR, STATUS_COLORS, STATUS_LABELS } from "@/components/status";
@@ -29,19 +29,6 @@ const STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
  * publishes the worker to this same-origin path.
  */
 const WORKER_URL = "/maplibre/maplibre-gl-worker.mjs";
-const PARTICLE_COUNT = 3200;
-/**
- * Simulated ocean time per second of animation. At this zoom a pixel is roughly
- * 50 m, so this advances a typical 0.3 m/s current about one pixel per frame:
- * fast enough to read as flow, slow enough that a trail stays a short comet
- * rather than a streak across the shelf.
- */
-const SIM_SECONDS_PER_REAL_SECOND = 16000;
-/** Ignore long gaps, so a backgrounded tab does not teleport every particle. */
-const MAX_FRAME_SECONDS = 0.05;
-const PARTICLE_MAX_AGE_SECONDS = 4 * 3600;
-const TRAIL_FADE_ALPHA = 0.84;
-const SPEED_FULL_BRIGHT_MS = 0.4;
 const STATIONS_SOURCE = "stations";
 const SOURCES_SOURCE = "pollution-sources";
 const DRIFT_SOURCE = "drift";
@@ -50,6 +37,13 @@ const DRIFT_OFFSET_PX = 9;
 /** Half-length of the drift drawn either side of a source when transport is slack, km. */
 const SLACK_DRIFT_KM = 0.8;
 const SELECT_ZOOM = 11.6;
+const FIT_PADDING_PX = 12;
+/**
+ * On a map wider than it is tall the spare width would split evenly between
+ * open ocean and inland San Diego. This share of it goes to the ocean side,
+ * where the currents are, which pushes the coast toward the sidebar.
+ */
+const WIDE_OCEAN_SHARE = 0.6;
 const SELECT_EASE_MS = 900;
 
 /**
@@ -149,12 +143,6 @@ function popupNode(title: string, lines: string[]): HTMLElement {
   return root;
 }
 
-function speedColor(speedMs: number): string {
-  const t = Math.min(1, speedMs / SPEED_FULL_BRIGHT_MS);
-  const light = 40 + 45 * t;
-  return `hsl(173 52% ${light}%)`;
-}
-
 function tuneBasemap(map: MlMap): void {
   if (map.getLayer("background")) {
     map.setPaintProperty("background", "background-color", BASEMAP_BACKGROUND);
@@ -191,7 +179,7 @@ function addDriftLayers(map: MlMap, transport: Transport | null): void {
       type: "line",
       source: DRIFT_SOURCE,
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-width": 16, "line-blur": 10, "line-offset": ["get", "offset"], "line-gradient": fade(0.45) },
+      paint: { "line-width": 18, "line-blur": 12, "line-offset": ["get", "offset"], "line-gradient": fade(0.32) },
     },
     "sources-halo",
   );
@@ -201,7 +189,7 @@ function addDriftLayers(map: MlMap, transport: Transport | null): void {
       type: "line",
       source: DRIFT_SOURCE,
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-width": 4, "line-offset": ["get", "offset"], "line-gradient": fade(0.95) },
+      paint: { "line-width": 2, "line-offset": ["get", "offset"], "line-gradient": fade(0.7) },
     },
     "sources-halo",
   );
@@ -218,6 +206,9 @@ function addLabelMarkers(map: MlMap): void {
     el.className = "map-source-label";
     el.textContent = s.name;
     new Marker({ element: el, anchor: "top", offset: [0, 10] }).setLngLat([s.lon, s.lat]).addTo(map);
+    const pulse = document.createElement("div");
+    pulse.className = "map-source-pulse";
+    new Marker({ element: pulse, anchor: "center" }).setLngLat([s.lon, s.lat]).addTo(map);
   }
 }
 
@@ -227,7 +218,7 @@ function addStaticLayers(map: MlMap, stations: BeachStation[], onSelect: (id: st
     id: "sources-halo",
     type: "circle",
     source: SOURCES_SOURCE,
-    paint: { "circle-radius": 13, "circle-color": SOURCE_COLOR, "circle-opacity": 0.22 },
+    paint: { "circle-radius": 11, "circle-color": SOURCE_COLOR, "circle-opacity": 0.18 },
   });
   map.addLayer({
     id: "sources-dot",
@@ -306,13 +297,28 @@ export default function CurrentsMap({ grid, stations, transport }: Props) {
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     setWorkerUrl(WORKER_URL);
+    const { clientWidth, clientHeight } = containerRef.current;
     const map = new MlMap({
       container: containerRef.current,
       style: STYLE_URL,
       bounds: MAP_BOUNDS,
-      fitBoundsOptions: { padding: 12 },
+      fitBoundsOptions: {
+        padding: {
+          top: FIT_PADDING_PX,
+          bottom: FIT_PADDING_PX,
+          right: FIT_PADDING_PX,
+          left: Math.max(FIT_PADDING_PX, (clientWidth - clientHeight) * WIDE_OCEAN_SHARE),
+        },
+      },
       attributionControl: { compact: true },
+      // The flow layer assumes north-up and flat; see fitProjection.
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      maxPitch: 0,
     });
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     map.on("error", (e) => {
       console.error("[sdopt] basemap error", e.error ?? e);
@@ -362,75 +368,9 @@ export default function CurrentsMap({ grid, stations, transport }: Props) {
   useEffect(() => {
     const map = mapRef.current;
     const canvas = canvasRef.current;
-    if (!map || !canvas || !grid) return;
-    if (!grid.u.some((u, k) => Number.isFinite(u) && Number.isFinite(grid.v[k]))) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const system = new ParticleSystem(grid, {
-      count: PARTICLE_COUNT,
-      maxAgeSeconds: PARTICLE_MAX_AGE_SECONDS,
-    });
-    let frame = 0;
-    let width = 0;
-    let height = 0;
-    let lastTimestamp = 0;
-
-    const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const rect = map.getContainer().getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    const clear = () => ctx.clearRect(0, 0, width, height);
-    // Panning invalidates every trail, and the frame clock must restart so the
-    // pause does not advance the field in one jump.
-    const onMove = () => {
-      clear();
-      lastTimestamp = 0;
-    };
-
-    const draw = (timestamp: number) => {
-      // Step by elapsed time, not per frame, so the flow runs at the same speed
-      // on a 60 Hz and a 120 Hz display.
-      const elapsed = lastTimestamp ? (timestamp - lastTimestamp) / 1000 : 0;
-      lastTimestamp = timestamp;
-
-      ctx.globalCompositeOperation = "destination-in";
-      ctx.fillStyle = `rgba(0, 0, 0, ${TRAIL_FADE_ALPHA})`;
-      ctx.fillRect(0, 0, width, height);
-      ctx.globalCompositeOperation = "source-over";
-      system.step(Math.min(elapsed, MAX_FRAME_SECONDS) * SIM_SECONDS_PER_REAL_SECOND);
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < system.count; i++) {
-        if (system.speed[i] === 0) continue;
-        const a = map.project([system.prevLon[i], system.prevLat[i]]);
-        const b = map.project([system.lon[i], system.lat[i]]);
-        ctx.strokeStyle = speedColor(system.speed[i]);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-      frame = requestAnimationFrame(draw);
-    };
-
-    resize();
-    map.on("resize", resize);
-    map.on("move", onMove);
-    frame = requestAnimationFrame(draw);
-    return () => {
-      cancelAnimationFrame(frame);
-      map.off("resize", resize);
-      map.off("move", onMove);
-      clear();
-    };
-  }, [grid]);
+    if (!map || !canvas) return;
+    return startFlowLayer(map, canvas, { grid, transport });
+  }, [grid, transport]);
 
   return (
     <div className="relative h-full w-full">

@@ -43,51 +43,57 @@ export default async function Home() {
           <MapPanel grid={grid} stations={stations} transport={transport} />
           <MapLegend />
           {!c.currents.ok && (
-            <div className="absolute left-3 top-3 rounded-md border border-hair bg-abyss/85 px-2 py-1 text-xs text-closed">
-              Currents unavailable: {c.currents.error}
+            <div className="absolute left-3 top-3 max-w-[calc(100%-4rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-1.5 text-xs text-mist backdrop-blur">
+              <span className="text-warning">Offshore radar is offline.</span> The plume drift along the beach is still modelled.
+              <span className="num block text-[11px] text-fog">{c.currents.error}</span>
             </div>
           )}
         </div>
-        <aside className="flex w-full flex-col divide-y divide-hair overflow-y-auto bg-abyss lg:w-[440px] lg:border-l lg:border-hair [&>*]:px-5 [&>*]:py-5">
-          <div className="hidden lg:block">
-            <Masthead fetchedAt={c.fetchedAt} />
-          </div>
-          <div className="hidden lg:block">
-            <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
-          </div>
-          {panelStations.length > 0 ? (
-            <div>
-              <CoastStrip stations={panelStations} transport={transport} />
+        <aside className="flex w-full flex-col overflow-y-auto bg-abyss lg:w-[460px] lg:border-l lg:border-hair wide:w-[920px] wide:flex-row wide:overflow-hidden">
+          {/* One scrolling column, or on a very wide screen two: the cell on the left, the detail on the right. */}
+          <div className="divide-y divide-hair wide:w-1/2 wide:overflow-y-auto wide:border-r wide:border-hair [&>*]:px-5 [&>*]:py-5">
+            <div className="hidden lg:block">
+              <Masthead fetchedAt={c.fetchedAt} />
             </div>
-          ) : null}
-          {panelStations.length > 0 ? (
-            <BeachPanel stations={panelStations} transport={transport} points={points} nowIso={c.fetchedAt} />
-          ) : (
-            <section>
-              <div className="eyebrow">County beach status</div>
-              <p className="mt-2 text-sm text-mist">Unavailable{c.beaches.ok ? "." : `: ${c.beaches.error}`}</p>
-            </section>
-          )}
-          <TransportCard
-            outlook={c.outlook.ok ? c.outlook.data : null}
-            buoy={c.waves.ok ? c.waves.data : null}
-            error={c.outlook.ok ? undefined : c.outlook.error}
-          />
-          <RiverCard flow={c.river.ok ? c.river.data : null} error={c.river.ok ? undefined : c.river.error} />
-          <ConditionsStrip
-            tides={c.tides.ok ? c.tides.data : null}
-            wind={c.wind.ok ? c.wind.data : null}
-            currents={grid}
-            now={c.fetchedAt}
-            tideError={c.tides.ok ? undefined : c.tides.error}
-            windError={c.wind.ok ? undefined : c.wind.error}
-          />
-          <BeachList stations={c.beaches.ok ? panelStations : null} error={c.beaches.ok ? undefined : c.beaches.error} />
-          <footer className="text-xs leading-relaxed text-fog">
-            Data: SCCOOS and NOAA HF radar, CDIP buoys and the MOP nearshore model, NOAA CO-OPS tides, NWS wind, IBWC river
-            telemetry, San Diego County DEH beach status. Every feed loads on its own, so one outage only blanks its own
-            section. SDOPT never says whether it is safe to swim; the county does.
-          </footer>
+            <div className="hidden lg:block">
+              <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
+            </div>
+            {panelStations.length > 0 ? (
+              <div>
+                <CoastStrip stations={panelStations} transport={transport} />
+              </div>
+            ) : null}
+          </div>
+          <div className="divide-y divide-hair border-t border-hair wide:w-1/2 wide:overflow-y-auto wide:border-t-0 [&>*]:px-5 [&>*]:py-5">
+            {panelStations.length > 0 ? (
+              <BeachPanel stations={panelStations} transport={transport} points={points} nowIso={c.fetchedAt} />
+            ) : (
+              <section>
+                <div className="eyebrow">County beach status</div>
+                <p className="mt-2 text-sm text-mist">Unavailable{c.beaches.ok ? "." : `: ${c.beaches.error}`}</p>
+              </section>
+            )}
+            <TransportCard
+              outlook={c.outlook.ok ? c.outlook.data : null}
+              buoy={c.waves.ok ? c.waves.data : null}
+              error={c.outlook.ok ? undefined : c.outlook.error}
+            />
+            <RiverCard flow={c.river.ok ? c.river.data : null} error={c.river.ok ? undefined : c.river.error} />
+            <ConditionsStrip
+              tides={c.tides.ok ? c.tides.data : null}
+              wind={c.wind.ok ? c.wind.data : null}
+              currents={grid}
+              now={c.fetchedAt}
+              tideError={c.tides.ok ? undefined : c.tides.error}
+              windError={c.wind.ok ? undefined : c.wind.error}
+            />
+            <BeachList stations={c.beaches.ok ? panelStations : null} error={c.beaches.ok ? undefined : c.beaches.error} />
+            <footer className="text-xs leading-relaxed text-fog">
+              Data: SCCOOS and NOAA HF radar, CDIP buoys and the MOP nearshore model, NOAA CO-OPS tides, NWS wind, IBWC river
+              telemetry, San Diego County DEH beach status. Every feed loads on its own, so one outage only blanks its own
+              section. SDOPT never says whether it is safe to swim; the county does.
+            </footer>
+          </div>
         </aside>
       </main>
     </SelectionProvider>

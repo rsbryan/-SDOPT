@@ -19,7 +19,7 @@ const PAD_TOP = 30;
 const PAD_BOTTOM = 40;
 const H = PAD_TOP + COAST_LENGTH_KM * PX_PER_KM + PAD_BOTTOM;
 const SHORE_X = 150;
-const LANE_W = 11;
+const LANE_W = 12;
 const LANE_STEP = 15;
 const LANE_INSET = 8;
 const BRACKET_X = 164;
@@ -29,9 +29,18 @@ const DOT_R = 4.5;
 const RING_R = 8.5;
 const HIT_W = 30;
 const HIT_H = 12;
-const CHEVRON_STEP = 12;
+/** Light streaks that run down each lane; phase and pace differ so they never line up. */
+const STREAKS = [
+  { dx: 2.5, phase: 0, pace: 1 },
+  { dx: 6, phase: 0.45, pace: 1.3 },
+  { dx: 9.5, phase: 0.8, pace: 0.85 },
+] as const;
+/** A lane shorter than this has no room for a streak to travel. */
+const MIN_STREAK_PX = 8;
+const STREAK_COLOR = "#f4dcb8";
 const SLACK_KM = 0.8;
 const SCALE_KM = 5;
+/** Seconds for a streak to advance one dash period at the base speed. */
 const BASE_PERIOD_S = 1.6;
 const BASE_SPEED_MS = 0.3;
 const MIN_PERIOD_S = 0.6;
@@ -135,31 +144,42 @@ export default function CoastStrip({ stations, transport }: { stations: PanelSta
           const top = y(toKm);
           const bottom = y(fromKm);
           const moving = t.direction !== "none";
-          const chevrons = [];
-          for (let cy = top - CHEVRON_STEP; cy < bottom + CHEVRON_STEP; cy += CHEVRON_STEP) chevrons.push(cy);
+          // Streaks are drawn from the source outward, so advancing the dash
+          // pattern carries them downstream whichever way that is.
+          const sourceY = y(s.alongKm);
+          const farY = t.direction === "north" ? top : bottom;
           return (
             <g key={s.id}>
-              <clipPath id={`lane-${s.id}`}>
-                <rect x={x} y={top} width={LANE_W} height={Math.max(1, bottom - top)} rx="2" />
-              </clipPath>
-              <rect x={x} y={top} width={LANE_W} height={Math.max(1, bottom - top)} rx="2" fill={`url(#drift-${s.id})`} />
-              {moving && (
-                <g clipPath={`url(#lane-${s.id})`}>
-                  <g
-                    className={t.direction === "north" ? "drift-north" : "drift-south"}
-                    style={{ "--drift-period": `${period(t.speedMs)}s` } as CSSProperties}
-                  >
-                    {chevrons.map((cy) => (
-                      <path
-                        key={cy}
-                        d={t.direction === "north" ? `M${x + 2} ${cy + 4} L${x + LANE_W / 2} ${cy} L${x + LANE_W - 2} ${cy + 4}` : `M${x + 2} ${cy} L${x + LANE_W / 2} ${cy + 4} L${x + LANE_W - 2} ${cy}`}
-                        fill="none"
-                        stroke="var(--abyss)"
-                        strokeOpacity="0.55"
-                        strokeWidth="1.4"
-                      />
-                    ))}
-                  </g>
+              <rect
+                x={x}
+                y={top}
+                width={LANE_W}
+                height={Math.max(1, bottom - top)}
+                rx="2"
+                fill={`url(#drift-${s.id})`}
+                className={moving ? undefined : "lane-still"}
+              />
+              {moving && Math.abs(farY - sourceY) >= MIN_STREAK_PX && (
+                <g style={{ "--drift-period": `${period(t.speedMs)}s` } as CSSProperties}>
+                  <linearGradient id={`streak-${s.id}`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={sourceY} y2={farY}>
+                    <stop offset="0" stopColor={STREAK_COLOR} stopOpacity="0.9" />
+                    <stop offset="0.75" stopColor={STREAK_COLOR} stopOpacity="0.35" />
+                    <stop offset="1" stopColor={STREAK_COLOR} stopOpacity="0" />
+                  </linearGradient>
+                  {STREAKS.map((streak) => (
+                    <line
+                      key={streak.dx}
+                      x1={x + streak.dx}
+                      x2={x + streak.dx}
+                      y1={sourceY}
+                      y2={farY}
+                      stroke={`url(#streak-${s.id})`}
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      className="lane-streak"
+                      style={{ animationDelay: `calc(var(--drift-period) * ${-streak.phase})`, animationDuration: `calc(var(--drift-period) * ${streak.pace})` }}
+                    />
+                  ))}
                 </g>
               )}
               <path
