@@ -1,62 +1,64 @@
 import type { Map as MlMap } from "maplibre-gl";
+import { SPEED_RAMP } from "@/components/status";
 import { MAP_BOUNDS } from "@/lib/config";
 import { DEG } from "@/lib/geo/angles";
 import { pointOffshore } from "@/lib/geo/coast";
 import { SHORE_SOURCES, type Transport } from "@/lib/model/exposure";
+import { isOpenOcean } from "@/lib/model/field";
 import { ParticleSystem, sampleableQuads } from "@/lib/particles";
 import { PlumeSystem } from "@/lib/plume";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 
-/**
- * Simulated ocean time per second of animation, shared by the radar currents
- * and the plume so their speeds can be compared by eye. A 0.3 m/s current
- * crosses about 35 px a second at the opening zoom, and a plume parcel lives
- * out its 12 hour drift in about 7 seconds.
- */
-const SIM_SECONDS_PER_REAL_SECOND = 6000;
 /** Ignore long gaps, so a backgrounded tab does not teleport every particle. */
 const MAX_FRAME_SECONDS = 0.05;
+const KM_PER_DEG_LAT = 110.574;
+const M_PER_KM = 1000;
 
-const MAX_CURRENT_COUNT = 2400;
 /**
- * Particles per grid square that has data. The radar often returns a small
- * fraction of its grid, and a fixed count would pack every particle into
- * those few squares as a scribble.
+ * The currents are sped up until water at the reference speed crosses this
+ * many pixels a second, at any zoom. Zooming in therefore shows finer
+ * structure at the same calm pace instead of a blur.
  */
-const PARTICLES_PER_QUAD = 0.6;
-const CURRENT_LIFE_SECONDS = 5.5 * SIM_SECONDS_PER_REAL_SECOND;
-const CURRENT_FADE_SECONDS = 1 * SIM_SECONDS_PER_REAL_SECOND;
+const REFERENCE_SPEED_MS = 0.2;
+const REFERENCE_PX_PER_SECOND = 34;
+/** One particle per this many square pixels of map. */
+const PX2_PER_PARTICLE = 260;
+const MIN_CURRENT_COUNT = 600;
+const MAX_CURRENT_COUNT = 4500;
+/**
+ * Particles per square km of field with data. A sparse radar-only field gets
+ * few particles instead of every one of them packed into its few squares.
+ */
+const PARTICLES_PER_KM2 = 0.6;
+const CURRENT_LIFE_SECONDS = 6;
+const CURRENT_FADE_SECONDS = 1.1;
 const TRAIL_POINTS = 18;
-const TRAIL_SECONDS = 1.2 * SIM_SECONDS_PER_REAL_SECOND;
-const SPEED_FULL_BRIGHT_MS = 0.4;
-/** Slow water stays visible, just dimmer. */
-const SLOW_WATER_ALPHA = 0.3;
-const CURRENT_RGB = "126, 216, 207";
-/** Opacity is quantised so each level is stroked as one path. */
-const ALPHA_LEVELS = 4;
+const TRAIL_SECONDS = 1.3;
+/** Opacity is quantised so each level and colour is stroked as one path. */
+const ALPHA_LEVELS = 3;
 /**
  * A trail is drawn three times over ever shorter stretches behind the head, so
  * it brightens and thickens toward the front without a gradient per particle.
  */
 const TRAIL_PASSES = [
-  { fraction: 1, alpha: 0.14, width: 1 },
-  { fraction: 0.5, alpha: 0.26, width: 1.2 },
-  { fraction: 0.18, alpha: 0.5, width: 1.6 },
+  { fraction: 1, alpha: 0.2, width: 1 },
+  { fraction: 0.5, alpha: 0.34, width: 1.25 },
+  { fraction: 0.18, alpha: 0.6, width: 1.7 },
 ] as const;
 const CULL_MARGIN_PX = 40;
 
+/** Simulated ocean time per second of animation for the plume: its 12 hour drift plays out in about 7 seconds. */
+const PLUME_SIM_SECONDS_PER_SECOND = 6000;
 const PLUME_PER_SOURCE = 90;
 const PLUME_RGB = "214, 152, 84";
 /**
  * Each parcel is drawn as a streak covering the water it crossed in this much
- * simulated time, so the plume reads in the same visual language as the
- * currents and a still surfzone collapses to specks.
+ * simulated time, so a still surfzone collapses to specks.
  */
-const PLUME_TAIL_SECONDS = 0.45 * SIM_SECONDS_PER_REAL_SECOND;
-/** The same three-pass taper as the current trails, over fractions of the tail. */
+const PLUME_TAIL_SECONDS = 0.45 * PLUME_SIM_SECONDS_PER_SECOND;
 const PLUME_PASSES = [
-  { fraction: 1, alpha: 0.22, width: 1.2 },
-  { fraction: 0.45, alpha: 0.5, width: 1.6 },
+  { fraction: 1, alpha: 0.3, width: 1.4 },
+  { fraction: 0.45, alpha: 0.6, width: 1.9 },
 ] as const;
 
 /** Steps run before the single still frame shown when motion is reduced. */
@@ -87,14 +89,17 @@ function fitProjection(map: MlMap) {
   return {
     x: (lon: number) => a.x + (lon - sw[0]) * ax,
     y: (lat: number) => a.y + (mercatorY(lat) - mercatorY(sw[1])) * ay,
+    pxPerKm: Math.abs((b.y - a.y) / ((ne[1] - sw[1]) * KM_PER_DEG_LAT)),
   };
 }
 
 type Projection = ReturnType<typeof fitProjection>;
 
-function createCurrents(grid: CurrentGrid | null): ParticleSystem | null {
+function createCurrents(grid: CurrentGrid | null, width: number, height: number): ParticleSystem | null {
   if (!grid) return null;
-  const count = Math.min(MAX_CURRENT_COUNT, Math.round(sampleableQuads(grid) * PARTICLES_PER_QUAD));
+  const forScreen = Math.max(MIN_CURRENT_COUNT, Math.min(MAX_CURRENT_COUNT, (width * height) / PX2_PER_PARTICLE));
+  const forField = sampleableQuads(grid) * grid.resolutionKm ** 2 * PARTICLES_PER_KM2;
+  const count = Math.round(Math.min(forScreen, forField));
   if (count === 0) return null;
   return new ParticleSystem(grid, {
     count,
@@ -102,22 +107,30 @@ function createCurrents(grid: CurrentGrid | null): ParticleSystem | null {
     fadeSeconds: CURRENT_FADE_SECONDS,
     trailLength: TRAIL_POINTS,
     trailIntervalSeconds: TRAIL_SECONDS / TRAIL_POINTS,
+    isWater: isOpenOcean,
   });
 }
 
-/** Draws the radar currents as fading trails. Screen coordinates are scratch space reused every frame. */
+function speedBand(speedMs: number): number {
+  let band = 0;
+  while (band < SPEED_RAMP.length - 1 && speedMs >= SPEED_RAMP[band + 1].fromMs) band++;
+  return band;
+}
+
+/** Draws the currents as fading trails coloured by speed. Screen coordinates are scratch space reused every frame. */
 class CurrentsRenderer {
   private readonly stride = TRAIL_POINTS + 1;
   private readonly xs: Float32Array;
   private readonly ys: Float32Array;
   private readonly points: Uint8Array;
-  private readonly level: Uint8Array;
+  /** Colour band and opacity level packed into one bucket id; zero means not drawn. */
+  private readonly bucket: Uint8Array;
 
   constructor(private readonly system: ParticleSystem) {
     this.xs = new Float32Array(system.count * this.stride);
     this.ys = new Float32Array(system.count * this.stride);
     this.points = new Uint8Array(system.count);
-    this.level = new Uint8Array(system.count);
+    this.bucket = new Uint8Array(system.count);
   }
 
   private project(p: Projection, width: number, height: number): void {
@@ -129,12 +142,12 @@ class CurrentsRenderer {
       const y = p.y(s.lat[i]);
       const offscreen = x < -CULL_MARGIN_PX || y < -CULL_MARGIN_PX || x > width + CULL_MARGIN_PX || y > height + CULL_MARGIN_PX;
       const n = s.trailCount[i];
-      if (offscreen || n === 0 || s.speed[i] === 0) {
-        this.level[i] = 0;
+      const level = Math.ceil(s.alpha[i] * ALPHA_LEVELS);
+      if (offscreen || n === 0 || level === 0) {
+        this.bucket[i] = 0;
         continue;
       }
-      const brightness = SLOW_WATER_ALPHA + (1 - SLOW_WATER_ALPHA) * Math.min(1, s.speed[i] / SPEED_FULL_BRIGHT_MS);
-      this.level[i] = Math.ceil(s.alpha[i] * brightness * ALPHA_LEVELS);
+      this.bucket[i] = speedBand(s.speed[i]) * ALPHA_LEVELS + level;
       this.points[i] = n + 1;
       this.xs[base] = x;
       this.ys[base] = y;
@@ -153,17 +166,20 @@ class CurrentsRenderer {
     for (const pass of TRAIL_PASSES) {
       const reach = Math.max(2, Math.ceil(this.stride * pass.fraction));
       ctx.lineWidth = pass.width;
-      for (let level = 1; level <= ALPHA_LEVELS; level++) {
-        ctx.strokeStyle = `rgba(${CURRENT_RGB}, ${(pass.alpha * level) / ALPHA_LEVELS})`;
-        ctx.beginPath();
-        for (let i = 0; i < this.system.count; i++) {
-          if (this.level[i] !== level) continue;
-          const base = i * this.stride;
-          const n = Math.min(this.points[i], reach);
-          ctx.moveTo(this.xs[base], this.ys[base]);
-          for (let j = 1; j < n; j++) ctx.lineTo(this.xs[base + j], this.ys[base + j]);
+      for (let band = 0; band < SPEED_RAMP.length; band++) {
+        for (let level = 1; level <= ALPHA_LEVELS; level++) {
+          const bucket = band * ALPHA_LEVELS + level;
+          ctx.strokeStyle = `rgba(${SPEED_RAMP[band].rgb}, ${(pass.alpha * level) / ALPHA_LEVELS})`;
+          ctx.beginPath();
+          for (let i = 0; i < this.system.count; i++) {
+            if (this.bucket[i] !== bucket) continue;
+            const base = i * this.stride;
+            const n = Math.min(this.points[i], reach);
+            ctx.moveTo(this.xs[base], this.ys[base]);
+            for (let j = 1; j < n; j++) ctx.lineTo(this.xs[base + j], this.ys[base + j]);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
       }
     }
   }
@@ -190,15 +206,16 @@ function drawPlume(ctx: CanvasRenderingContext2D, plume: PlumeSystem, p: Project
 }
 
 /**
- * Animates the radar currents and the plume drift on a canvas laid over the
- * map. Every frame is redrawn from geographic positions, so panning and zooming
+ * Animates the currents and the plume drift on a canvas laid over the map.
+ * Every frame is redrawn from geographic positions, so panning and zooming
  * carry the trails along instead of wiping them. Returns a stop function.
  */
 export function startFlowLayer(map: MlMap, canvas: HTMLCanvasElement, input: FlowInput): () => void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return () => {};
 
-  const currents = createCurrents(input.grid);
+  const container = map.getContainer();
+  const currents = createCurrents(input.grid, container.clientWidth, container.clientHeight);
   const renderer = currents ? new CurrentsRenderer(currents) : null;
   const plume = new PlumeSystem(SHORE_SOURCES, input.transport ?? STILL, { perSource: PLUME_PER_SOURCE });
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -208,6 +225,9 @@ export function startFlowLayer(map: MlMap, canvas: HTMLCanvasElement, input: Flo
   let height = 0;
   let lastTimestamp = 0;
 
+  /** How much faster than life the currents run at this zoom. */
+  const timeScale = (p: Projection) => (REFERENCE_PX_PER_SECOND * M_PER_KM) / (REFERENCE_SPEED_MS * p.pxPerKm);
+
   const render = () => {
     const p = fitProjection(map);
     ctx.clearRect(0, 0, width, height);
@@ -215,9 +235,14 @@ export function startFlowLayer(map: MlMap, canvas: HTMLCanvasElement, input: Flo
     drawPlume(ctx, plume, p);
   };
 
+  const spawnInView = () => {
+    const b = map.getBounds();
+    currents?.setSpawnBounds({ minLon: b.getWest(), maxLon: b.getEast(), minLat: b.getSouth(), maxLat: b.getNorth() });
+  };
+
   const resize = () => {
     const dpr = window.devicePixelRatio || 1;
-    const rect = map.getContainer().getBoundingClientRect();
+    const rect = container.getBoundingClientRect();
     width = rect.width;
     height = rect.height;
     canvas.width = Math.round(width * dpr);
@@ -233,9 +258,9 @@ export function startFlowLayer(map: MlMap, canvas: HTMLCanvasElement, input: Flo
     // on a 60 Hz and a 120 Hz display.
     const elapsed = lastTimestamp ? (timestamp - lastTimestamp) / 1000 : 0;
     lastTimestamp = timestamp;
-    const dt = Math.min(elapsed, MAX_FRAME_SECONDS) * SIM_SECONDS_PER_REAL_SECOND;
-    currents?.step(dt);
-    plume.step(dt);
+    const dt = Math.min(elapsed, MAX_FRAME_SECONDS);
+    currents?.step(dt, timeScale(fitProjection(map)));
+    plume.step(dt * PLUME_SIM_SECONDS_PER_SECOND);
     render();
     frame = requestAnimationFrame(tick);
   };
@@ -246,7 +271,8 @@ export function startFlowLayer(map: MlMap, canvas: HTMLCanvasElement, input: Flo
     lastTimestamp = 0;
     if (reduceMotion.matches) {
       // One still frame with full trails, kept in place as the map moves.
-      for (let i = 0; i < STILL_FRAME_STEPS; i++) currents?.step(TRAIL_SECONDS / TRAIL_POINTS);
+      const scale = timeScale(fitProjection(map));
+      for (let i = 0; i < STILL_FRAME_STEPS; i++) currents?.step(TRAIL_SECONDS / TRAIL_POINTS, scale);
       map.on("move", render);
       render();
     } else {
@@ -255,13 +281,16 @@ export function startFlowLayer(map: MlMap, canvas: HTMLCanvasElement, input: Flo
   };
 
   resize();
+  spawnInView();
   map.on("resize", resize);
+  map.on("moveend", spawnInView);
   reduceMotion.addEventListener("change", start);
   start();
 
   return () => {
     cancelAnimationFrame(frame);
     map.off("resize", resize);
+    map.off("moveend", spawnInView);
     map.off("move", render);
     reduceMotion.removeEventListener("change", start);
     ctx.clearRect(0, 0, width, height);

@@ -4,6 +4,7 @@ import { fetchCurrentGrid, type CurrentGrid } from "@/lib/sources/hfradar";
 import { fetchTides, type TidePredictions } from "@/lib/sources/tides";
 import { fetchWindForecast, type WindForecast } from "@/lib/sources/wind";
 import { fetchRiverFlow, type RiverFlow } from "@/lib/sources/river";
+import { fetchOceanModel } from "@/lib/sources/oceanModel";
 import { fetchMopSeries } from "@/lib/sources/mop";
 import { buildOutlook, type TransportOutlook } from "@/lib/model/outlook";
 import { estimateLongshore, type LongshoreEstimate } from "@/lib/model/longshore";
@@ -18,7 +19,10 @@ export interface WaveReport {
 
 export interface Conditions {
   fetchedAt: string;
+  /** HF radar: measured, fine and patchy. */
   currents: Result<CurrentGrid>;
+  /** Ocean model: coarse and unmeasured, but gap-free. */
+  oceanModel: Result<CurrentGrid>;
   waves: Result<WaveReport>;
   tides: Result<TidePredictions>;
   wind: Result<WindForecast>;
@@ -51,8 +55,9 @@ async function fetchWaveReport(signal: AbortSignal): Promise<WaveReport> {
 
 /** Fetch every upstream feed. A failing feed yields an error result, not a throw. */
 export async function getConditions(): Promise<Conditions> {
-  const [currents, waves, tides, wind, beaches, river, outlook] = await Promise.allSettled([
+  const [currents, oceanModel, waves, tides, wind, beaches, river, outlook] = await Promise.allSettled([
     withFeedTimeout("Surface currents", fetchCurrentGrid),
+    withFeedTimeout("Ocean model", fetchOceanModel),
     withFeedTimeout("Offshore waves", fetchWaveReport),
     withFeedTimeout("Tides", fetchTides),
     withFeedTimeout("Wind", fetchWindForecast),
@@ -63,6 +68,7 @@ export async function getConditions(): Promise<Conditions> {
   return {
     fetchedAt: new Date().toISOString(),
     currents: toResult(currents),
+    oceanModel: toResult(oceanModel),
     waves: toResult(waves),
     tides: toResult(tides),
     wind: toResult(wind),

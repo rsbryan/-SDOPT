@@ -9,6 +9,7 @@ import NowHeadline from "@/components/NowHeadline";
 import RiverCard from "@/components/RiverCard";
 import { SelectionProvider } from "@/components/Selection";
 import TransportCard from "@/components/TransportCard";
+import { composeField } from "@/lib/model/field";
 import { getConditions } from "@/lib/conditions";
 import { currentTransport } from "@/lib/model/current";
 import { sampleableQuads } from "@/lib/particles";
@@ -19,16 +20,12 @@ export const dynamic = "force-dynamic";
 
 /** Imperial Beach Pier: the station most people mean when they ask about the plume. */
 const DEFAULT_STATION_CODE = "EH-030";
-/**
- * Share of the radar grid's squares that carry data, below which the map says
- * so. A good hour fills well over this even though part of the grid is land.
- */
-const THIN_RADAR_SHARE = 0.15;
-
 export default async function Home() {
   const c = await getConditions();
-  const grid = c.currents.ok ? c.currents.data : null;
-  const radarShare = grid ? sampleableQuads(grid) / ((grid.lons.length - 1) * (grid.lats.length - 1)) : 0;
+  const radar = c.currents.ok ? c.currents.data : null;
+  const model = c.oceanModel.ok ? c.oceanModel.data : null;
+  const field = model ? composeField(model, radar) : radar;
+  const radarShare = radar ? sampleableQuads(radar) / ((radar.lons.length - 1) * (radar.lats.length - 1)) : 0;
   const stations = c.beaches.ok ? c.beaches.data.stations : [];
   const panelStations = toPanelStations(stations);
   const transport = currentTransport(c);
@@ -47,18 +44,14 @@ export default async function Home() {
           <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
         </div>
         <div className="relative h-[55vh] shrink-0 lg:h-full lg:flex-1">
-          <MapPanel grid={grid} stations={stations} transport={transport} />
-          <MapLegend />
-          {grid && radarShare < THIN_RADAR_SHARE && (
+          <MapPanel grid={field} stations={stations} transport={transport} />
+          <MapLegend modelled={model !== null} measured={radar !== null} />
+          {!model && (
             <div className="absolute left-3 top-3 max-w-[calc(100%-4rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-1.5 text-xs text-mist backdrop-blur">
-              <span className="text-advisory">Thin radar coverage this hour.</span> Only {Math.max(1, Math.round(radarShare * 100))}% of
-              the offshore grid reported, so most of the ocean is blank.
-            </div>
-          )}
-          {!c.currents.ok && (
-            <div className="absolute left-3 top-3 max-w-[calc(100%-4rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-1.5 text-xs text-mist backdrop-blur">
-              <span className="text-warning">Offshore radar is offline.</span> The plume drift along the beach is still modelled.
-              <span className="num block text-[11px] text-fog">{c.currents.error}</span>
+              <span className="text-warning">The ocean model is offline.</span>{" "}
+              {radar
+                ? `Showing HF radar only, which reported ${Math.max(1, Math.round(radarShare * 100))}% of its grid this hour.`
+                : "The HF radar is too, so there are no currents to show. The plume drift along the beach is still modelled."}
             </div>
           )}
         </div>
@@ -95,14 +88,14 @@ export default async function Home() {
             <ConditionsStrip
               tides={c.tides.ok ? c.tides.data : null}
               wind={c.wind.ok ? c.wind.data : null}
-              currents={grid}
+              currents={radar}
               now={c.fetchedAt}
               tideError={c.tides.ok ? undefined : c.tides.error}
               windError={c.wind.ok ? undefined : c.wind.error}
             />
             <BeachList stations={c.beaches.ok ? panelStations : null} error={c.beaches.ok ? undefined : c.beaches.error} />
             <footer className="text-xs leading-relaxed text-fog">
-              Data: SCCOOS and NOAA HF radar, CDIP buoys and the MOP nearshore model, NOAA CO-OPS tides, NWS wind, IBWC river
+              Data: Open-Meteo marine currents (Mercator Ocean model), SCCOOS and NOAA HF radar, CDIP buoys and the MOP nearshore model, NOAA CO-OPS tides, NWS wind, IBWC river
               telemetry, San Diego County DEH beach status. Every feed loads on its own, so one outage only blanks its own
               section. SDOPT never says whether it is safe to swim; the county does.
             </footer>

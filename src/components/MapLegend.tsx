@@ -1,23 +1,25 @@
-import { SEAGLASS, SOURCE_COLOR, STATUS_COLORS, STATUS_LABELS } from "@/components/status";
+import { SOURCE_COLOR, SPEED_RAMP, STATUS_COLORS, STATUS_LABELS } from "@/components/status";
+import { msToKmh } from "@/lib/format";
 import { DRIFT_HOURS } from "@/lib/model/exposure";
 import type { BeachStatusLevel } from "@/lib/sources/beaches";
 
 const LEVELS: BeachStatusLevel[] = ["open", "advisory", "warning", "closed"];
 
-export default function MapLegend() {
+export default function MapLegend({ modelled, measured }: { modelled: boolean; measured: boolean }) {
+  const source = modelled ? (measured ? "ocean model with HF radar where it reports" : "ocean model") : "HF radar";
   return (
     <div className="pointer-events-none absolute bottom-8 left-3 max-w-[calc(100%-1.5rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-2 text-[10.5px] text-mist backdrop-blur sm:px-3 sm:py-2.5 sm:text-[11px]">
-      <div className="hidden items-center gap-2 sm:flex">
-        <svg width="22" height="8" aria-hidden>
-          <defs>
-            <linearGradient id="legend-trail">
-              <stop offset="0" stopColor={SEAGLASS} stopOpacity="0" />
-              <stop offset="1" stopColor={SEAGLASS} />
-            </linearGradient>
-          </defs>
-          <rect x="1" y="3.25" width="20" height="1.5" rx="0.75" fill="url(#legend-trail)" />
-        </svg>
-        Surface currents, HF radar (stops ~2 km offshore)
+      <div className="hidden sm:block">
+        Surface currents by speed, {source}
+        <div className="mt-1 flex h-1.5 overflow-hidden rounded-full">
+          {SPEED_RAMP.map((band) => (
+            <i key={band.fromMs} className="flex-1" style={{ background: `rgb(${band.rgb})` }} />
+          ))}
+        </div>
+        <div className="num mt-0.5 flex justify-between text-[9.5px] text-fog">
+          <span>still</span>
+          <span>{msToKmh(SPEED_RAMP[SPEED_RAMP.length - 1].fromMs).toFixed(1)}+ km/h</span>
+        </div>
       </div>
       <div className="flex items-center gap-2 sm:mt-1">
         <svg width="22" height="8" aria-hidden stroke={SOURCE_COLOR} strokeWidth="1.6" strokeLinecap="round">

@@ -11,6 +11,17 @@ export const REGION_BBOX = {
 } as const;
 
 /**
+ * Extent of the ocean current field the map animates: wide enough that a
+ * zoomed-out ultrawide view is still full of water.
+ */
+export const OCEAN_FIELD_BBOX = {
+  minLat: 32.1,
+  maxLat: 33.15,
+  minLon: -118.2,
+  maxLon: -117.0,
+} as const;
+
+/**
  * Initial view: the whole Silver Strand cell with open ocean to the west, where
  * the radar currents are. Fitting bounds rather than a fixed zoom keeps the
  * coast on screen on a narrow phone map as well as a wide desktop one.

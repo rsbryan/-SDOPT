@@ -2,6 +2,8 @@ import type { CurrentGrid } from "@/lib/sources/hfradar";
 import { DEG } from "@/lib/geo/angles";
 
 const METERS_PER_DEG_LAT = 111_320;
+/** Tries at finding water for a new particle before leaving it to the next step. */
+const SPAWN_ATTEMPTS = 24;
 
 export interface Velocity {
   u: number;
@@ -43,21 +45,33 @@ export function sampleField(grid: CurrentGrid, lon: number, lat: number): Veloci
 }
 
 /**
- * Number of grid squares with data at all four corners. Only these can carry a
- * particle, so the count is the usable area of an hour's radar coverage.
+ * Index of the south-west corner of every grid square with data at all four
+ * corners. Only these can carry a particle.
  */
-export function sampleableQuads(grid: CurrentGrid): number {
+function sampleableQuadCorners(grid: CurrentGrid): number[] {
   const nx = grid.lons.length;
   const ny = grid.lats.length;
   const has = (k: number) => Number.isFinite(grid.u[k]) && Number.isFinite(grid.v[k]);
-  let quads = 0;
+  const corners: number[] = [];
   for (let iy = 0; iy < ny - 1; iy++) {
     for (let ix = 0; ix < nx - 1; ix++) {
       const k = iy * nx + ix;
-      if (has(k) && has(k + 1) && has(k + nx) && has(k + nx + 1)) quads++;
+      if (has(k) && has(k + 1) && has(k + nx) && has(k + nx + 1)) corners.push(k);
     }
   }
-  return quads;
+  return corners;
+}
+
+/** Number of grid squares that can carry a particle: the usable area of the field. */
+export function sampleableQuads(grid: CurrentGrid): number {
+  return sampleableQuadCorners(grid).length;
+}
+
+export interface SpawnBounds {
+  minLon: number;
+  maxLon: number;
+  minLat: number;
+  maxLat: number;
 }
 
 export interface ParticleSystemOptions {
@@ -78,6 +92,8 @@ export interface ParticleSystemOptions {
   trailLength?: number;
   /** Simulated seconds between recorded trail positions. */
   trailIntervalSeconds?: number;
+  /** Where particles may be. A field can hold values past the shoreline; this keeps particles off the land. */
+  isWater?: (lon: number, lat: number) => boolean;
   random?: () => number;
 }
 
@@ -102,12 +118,14 @@ export class ParticleSystem {
   readonly trailCount: Uint16Array;
   trailHead = 0;
   private readonly age: Float64Array;
-  private readonly validCells: number[];
+  private readonly quads: number[];
+  private spawnQuads: number[];
   private readonly maxAgeSeconds: number;
   private readonly fadeSeconds: number;
   private readonly trailIntervalSeconds: number;
   private sinceTrailSeconds = 0;
   private readonly random: () => number;
+  private readonly isWater: ((lon: number, lat: number) => boolean) | null;
 
   constructor(private readonly grid: CurrentGrid, opts: ParticleSystemOptions) {
     this.count = opts.count;
@@ -116,6 +134,7 @@ export class ParticleSystem {
     this.trailLength = opts.trailLength ?? 0;
     this.trailIntervalSeconds = opts.trailIntervalSeconds ?? 0;
     this.random = opts.random ?? Math.random;
+    this.isWater = opts.isWater ?? null;
     this.lon = new Float64Array(opts.count);
     this.lat = new Float64Array(opts.count);
     this.speed = new Float64Array(opts.count);
@@ -124,23 +143,22 @@ export class ParticleSystem {
     this.trailLat = new Float64Array(opts.count * this.trailLength);
     this.trailCount = new Uint16Array(opts.count);
     this.age = new Float64Array(opts.count);
-    this.validCells = [];
-    for (let k = 0; k < grid.u.length; k++) {
-      if (Number.isFinite(grid.u[k]) && Number.isFinite(grid.v[k])) this.validCells.push(k);
-    }
-    if (this.validCells.length === 0) throw new Error("Current grid has no valid cells");
+    this.quads = sampleableQuadCorners(grid);
+    if (this.quads.length === 0) throw new Error("Current grid has no valid cells");
+    this.spawnQuads = this.quads;
     for (let i = 0; i < opts.count; i++) this.respawn(i, true);
   }
 
   private respawn(i: number, randomAge: boolean): void {
     const { lats, lons } = this.grid;
-    const k = this.validCells[Math.floor(this.random() * this.validCells.length)];
-    const iy = Math.floor(k / lons.length);
-    const ix = k % lons.length;
-    const dx = lons.length > 1 ? lons[1] - lons[0] : 0;
-    const dy = lats.length > 1 ? lats[1] - lats[0] : 0;
-    this.lon[i] = lons[ix] + (this.random() - 0.5) * dx;
-    this.lat[i] = lats[iy] + (this.random() - 0.5) * dy;
+    for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
+      const k = this.spawnQuads[Math.floor(this.random() * this.spawnQuads.length)];
+      const iy = Math.floor(k / lons.length);
+      const ix = k % lons.length;
+      this.lon[i] = lons[ix] + this.random() * (lons[ix + 1] - lons[ix]);
+      this.lat[i] = lats[iy] + this.random() * (lats[iy + 1] - lats[iy]);
+      if (!this.isWater || this.isWater(this.lon[i], this.lat[i])) break;
+    }
     this.speed[i] = 0;
     this.alpha[i] = 0;
     this.trailCount[i] = 0;
@@ -153,8 +171,27 @@ export class ParticleSystem {
     return Math.max(0, Math.min(1, age / this.fadeSeconds, (this.maxAgeSeconds - age) / this.fadeSeconds));
   }
 
-  /** Advance every particle by dtSeconds of simulated time. */
-  step(dtSeconds: number): void {
+  /**
+   * Respawn only inside these bounds from now on, so the particles stay where
+   * the viewer is looking however far they zoom in. Bounds that miss the field
+   * entirely leave spawning over the whole of it.
+   */
+  setSpawnBounds(b: SpawnBounds): void {
+    const { lats, lons } = this.grid;
+    const inside = this.quads.filter((k) => {
+      const iy = Math.floor(k / lons.length);
+      const ix = k % lons.length;
+      return lons[ix + 1] >= b.minLon && lons[ix] <= b.maxLon && lats[iy + 1] >= b.minLat && lats[iy] <= b.maxLat;
+    });
+    this.spawnQuads = inside.length > 0 ? inside : this.quads;
+  }
+
+  /**
+   * Advance every particle by dtSeconds. Ages, fades and trails run on that
+   * clock; the water moves timeScale times faster, which is how an animation
+   * shows hours of drift in seconds.
+   */
+  step(dtSeconds: number, timeScale = 1): void {
     this.sinceTrailSeconds += dtSeconds;
     const record = this.trailLength > 0 && this.sinceTrailSeconds >= this.trailIntervalSeconds;
     if (record) this.sinceTrailSeconds = 0;
@@ -164,7 +201,8 @@ export class ParticleSystem {
         this.respawn(i, false);
         continue;
       }
-      const vel = sampleField(this.grid, this.lon[i], this.lat[i]);
+      const afloat = !this.isWater || this.isWater(this.lon[i], this.lat[i]);
+      const vel = afloat ? sampleField(this.grid, this.lon[i], this.lat[i]) : null;
       if (vel === null && this.speed[i] === 0) {
         // It never moved, so nothing is drawn and nothing needs fading out.
         this.respawn(i, false);
@@ -177,13 +215,13 @@ export class ParticleSystem {
         if (this.trailCount[i] < this.trailLength) this.trailCount[i]++;
       }
       if (vel === null) {
-        // Ran off the edge of the radar coverage. Hold still and fade out
+        // Ran ashore or off the edge of the coverage. Hold still and fade out
         // rather than vanish, which reads as flicker along the boundary.
         this.age[i] = Math.max(this.age[i], fadeOutStart);
       } else {
         const mPerDegLon = METERS_PER_DEG_LAT * Math.cos(this.lat[i] * DEG);
-        this.lon[i] += (vel.u * dtSeconds) / mPerDegLon;
-        this.lat[i] += (vel.v * dtSeconds) / METERS_PER_DEG_LAT;
+        this.lon[i] += (vel.u * dtSeconds * timeScale) / mPerDegLon;
+        this.lat[i] += (vel.v * dtSeconds * timeScale) / METERS_PER_DEG_LAT;
         this.speed[i] = Math.hypot(vel.u, vel.v);
       }
       this.age[i] += dtSeconds;

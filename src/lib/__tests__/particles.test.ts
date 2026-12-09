@@ -66,14 +66,50 @@ describe("ParticleSystem", () => {
     }
   });
 
-  it("only spawns on cells with data", () => {
+  it("only spawns inside squares with data at every corner", () => {
     const g = uniformGrid(0.1, 0);
-    for (let k = 0; k < g.u.length; k++) if (k !== 4) { g.u[k] = NaN; g.v[k] = NaN; }
+    // Knock out the north-east corner, leaving only the south-west square whole.
+    for (const k of [2, 5, 6, 7, 8]) { g.u[k] = NaN; g.v[k] = NaN; }
     const ps = new ParticleSystem(g, { count: 50, maxAgeSeconds: 3600 });
     for (let i = 0; i < ps.count; i++) {
-      expect(Math.abs(ps.lon[i] - g.lons[1])).toBeLessThanOrEqual(0.005 + 1e-9);
-      expect(Math.abs(ps.lat[i] - g.lats[1])).toBeLessThanOrEqual(0.005 + 1e-9);
+      expect(ps.lon[i]).toBeGreaterThanOrEqual(g.lons[0]);
+      expect(ps.lon[i]).toBeLessThanOrEqual(g.lons[1]);
+      expect(ps.lat[i]).toBeGreaterThanOrEqual(g.lats[0]);
+      expect(ps.lat[i]).toBeLessThanOrEqual(g.lats[1]);
     }
+  });
+
+  it("respawns inside the spawn bounds once they are set", () => {
+    const g = uniformGrid(0, 0);
+    const ps = new ParticleSystem(g, { count: 40, maxAgeSeconds: 10 });
+    ps.setSpawnBounds({ minLon: g.lons[1] + 0.001, maxLon: g.lons[2], minLat: g.lats[1] + 0.001, maxLat: g.lats[2] });
+    ps.step(20);
+    ps.step(1);
+    for (let i = 0; i < ps.count; i++) {
+      expect(ps.lon[i]).toBeGreaterThanOrEqual(g.lons[1]);
+      expect(ps.lat[i]).toBeGreaterThanOrEqual(g.lats[1]);
+    }
+  });
+
+  it("keeps particles off the land when told where the water is", () => {
+    const g = uniformGrid(1, 0);
+    const shore = g.lons[1];
+    const ps = new ParticleSystem(g, { count: 30, maxAgeSeconds: 1e6, fadeSeconds: 100, isWater: (lon) => lon < shore });
+    for (let i = 0; i < ps.count; i++) expect(ps.lon[i]).toBeLessThan(shore);
+    // 1 m/s east for long enough to cross the whole grid, were the shore not there.
+    for (let step = 0; step < 300; step++) ps.step(10);
+    const stepKm = 0.01;
+    for (let i = 0; i < ps.count; i++) expect(ps.lon[i]).toBeLessThan(shore + stepKm / 90);
+  });
+
+  it("moves the water faster under a time scale without ageing it faster", () => {
+    const mk = () => new ParticleSystem(uniformGrid(0.0001, 0), { count: 1, maxAgeSeconds: 1e6, random: () => 0.5 });
+    const plain = mk();
+    const start = plain.lon[0];
+    plain.step(100);
+    const scaled = mk();
+    scaled.step(10, 10);
+    expect(scaled.lon[0] - start).toBeCloseTo(plain.lon[0] - start, 12);
   });
 
   it("throws on an empty grid", () => {
@@ -81,15 +117,13 @@ describe("ParticleSystem", () => {
     expect(() => new ParticleSystem(g, { count: 1, maxAgeSeconds: 3600 })).toThrow(/no valid/);
   });
 
-  it("does not spawn on null cells received from the API", () => {
+  it("treats null cells received from the API as missing", () => {
     const g = uniformGrid(0.1, 0);
-    for (let k = 0; k < g.u.length; k++) {
-      if (k !== 4) { g.u[k] = null; g.v[k] = null; }
-    }
+    for (const k of [2, 5, 6, 7, 8]) { g.u[k] = null; g.v[k] = null; }
     const ps = new ParticleSystem(g, { count: 20, maxAgeSeconds: 3600 });
     for (let i = 0; i < ps.count; i++) {
-      expect(Math.abs(ps.lon[i] - g.lons[1])).toBeLessThanOrEqual(0.005 + 1e-9);
-      expect(Math.abs(ps.lat[i] - g.lats[1])).toBeLessThanOrEqual(0.005 + 1e-9);
+      expect(ps.lon[i]).toBeLessThanOrEqual(g.lons[1]);
+      expect(ps.lat[i]).toBeLessThanOrEqual(g.lats[1]);
     }
   });
 });
