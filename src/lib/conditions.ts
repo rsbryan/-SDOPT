@@ -78,9 +78,21 @@ export async function getConditions(): Promise<Conditions> {
   };
 }
 
-/** How long one server instance reuses a set of conditions before fetching again. */
+/** How long one server instance reuses a set of conditions in which every feed answered. */
 const REUSE_MS = 5 * 60 * 1000;
-let recent: { at: number; conditions: Promise<Conditions> } | null = null;
+/** A set with a failed feed is kept only this long, so an outage is retried rather than pinned. */
+const FAILED_REUSE_MS = 15 * 1000;
+
+function feedsOf(c: Conditions): Result<unknown>[] {
+  return [c.currents, c.oceanModel, c.waves, c.tides, c.wind, c.beaches, c.river, c.outlook];
+}
+
+/** How long a fetched set may be reused: briefly if any feed failed. */
+export function reuseMsFor(conditions: Conditions): number {
+  return feedsOf(conditions).every((feed) => feed.ok) ? REUSE_MS : FAILED_REUSE_MS;
+}
+
+let recent: { at: number; reuseMs: number; conditions: Promise<Conditions> } | null = null;
 
 /**
  * The conditions for a page render. Scrubbing the time bar renders the page
@@ -89,6 +101,11 @@ let recent: { at: number; conditions: Promise<Conditions> } | null = null;
  * and awaited: a visitor never gets an older set while a new one loads behind.
  */
 export function getRecentConditions(): Promise<Conditions> {
-  if (!recent || Date.now() - recent.at >= REUSE_MS) recent = { at: Date.now(), conditions: getConditions() };
-  return recent.conditions;
+  if (recent && Date.now() - recent.at < recent.reuseMs) return recent.conditions;
+  const entry = { at: Date.now(), reuseMs: REUSE_MS, conditions: getConditions() };
+  recent = entry;
+  entry.conditions.then((conditions) => {
+    entry.reuseMs = reuseMsFor(conditions);
+  });
+  return entry.conditions;
 }

@@ -32,3 +32,25 @@ it("keeps a working feed when another response body hangs and other providers fa
   }
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("retries a failed set after seconds instead of holding it for minutes", async () => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  const fetchMock = vi.fn(async () => {
+    throw new TypeError("fetch failed");
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const { getRecentConditions } = await import("@/lib/conditions");
+
+  const first = await getRecentConditions();
+  expect(first.tides).toEqual({ ok: false, error: "fetch failed" });
+  const callsForOneSet = fetchMock.mock.calls.length;
+
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await getRecentConditions()).toBe(first);
+  expect(fetchMock.mock.calls.length).toBe(callsForOneSet);
+
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(await getRecentConditions()).not.toBe(first);
+  expect(fetchMock.mock.calls.length).toBe(2 * callsForOneSet);
+});
