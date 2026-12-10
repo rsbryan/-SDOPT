@@ -2,6 +2,7 @@ import type { MopRecord, MopSeries } from "@/lib/sources/mop";
 import { transportFromSxy, type TransportEstimate } from "@/lib/model/transport";
 
 const OUTLOOK_DAYS = 5;
+const PAST_DAYS = 2;
 const HOUR_MS = 3600 * 1000;
 
 export interface OutlookPoint {
@@ -17,6 +18,8 @@ export interface TransportOutlook {
   now: OutlookPoint;
   /** 3-hourly forecast points from now through the outlook window. */
   points: OutlookPoint[];
+  /** The model run's points for the hours before that, oldest first, for looking back. */
+  past: OutlookPoint[];
   siteName: string;
   shoreNormalDeg: number;
 }
@@ -38,9 +41,17 @@ export function buildOutlook(series: MopSeries, nowIso: string): TransportOutloo
       return t >= nowMs - 3 * HOUR_MS && t <= endMs;
     })
     .map(toPoint);
+  const past = series.forecast
+    .filter((r) => r.good)
+    .filter((r) => {
+      const t = new Date(r.time).getTime();
+      return t >= nowMs - PAST_DAYS * 24 * HOUR_MS && t < nowMs - 3 * HOUR_MS;
+    })
+    .map(toPoint);
   return {
     now: toPoint(latest),
     points,
+    past,
     siteName: series.site.name,
     shoreNormalDeg: series.site.shoreNormalDeg,
   };

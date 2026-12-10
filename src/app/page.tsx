@@ -10,8 +10,12 @@ import RiverCard from "@/components/RiverCard";
 import { SelectionProvider } from "@/components/Selection";
 import TransportCard from "@/components/TransportCard";
 import { composeField } from "@/lib/model/field";
-import { getConditions } from "@/lib/conditions";
+import { getRecentConditions } from "@/lib/conditions";
+import { formatLocalDateTime } from "@/lib/format";
 import { currentTransport } from "@/lib/model/current";
+import { resolveViewTime, transportAt } from "@/lib/model/viewTime";
+import { oceanModelAt } from "@/lib/sources/oceanModel";
+import TimeBar from "@/components/TimeBar";
 import { sampleableQuads } from "@/lib/particles";
 import { toPanelStations } from "@/lib/stations";
 
@@ -20,15 +24,25 @@ export const dynamic = "force-dynamic";
 
 /** Imperial Beach Pier: the station most people mean when they ask about the plume. */
 const DEFAULT_STATION_CODE = "EH-030";
-export default async function Home() {
-  const c = await getConditions();
-  const radar = c.currents.ok ? c.currents.data : null;
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ t?: string | string[] }> }) {
+  const [c, query] = await Promise.all([getRecentConditions(), searchParams]);
+  const nowMs = Date.parse(c.fetchedAt);
   const model = c.oceanModel.ok ? c.oceanModel.data : null;
-  const field = model ? composeField(model, radar) : radar;
+  const modelWindow = model ? { firstMs: Date.parse(model.times[0]), lastMs: Date.parse(model.times[model.times.length - 1]) } : null;
+  const view = resolveViewTime(query.t, nowMs, modelWindow);
+  // The radar is a measurement of this hour; it has nothing to say about another.
+  const radar = c.currents.ok && view.live ? c.currents.data : null;
+  const modelNow = model ? oceanModelAt(model, view.timeMs) : null;
+  const field = modelNow ? composeField(modelNow, radar) : radar;
+  const when = view.live ? undefined : formatLocalDateTime(new Date(view.timeMs).toISOString());
   const radarShare = radar ? sampleableQuads(radar) / ((radar.lons.length - 1) * (radar.lats.length - 1)) : 0;
   const stations = c.beaches.ok ? c.beaches.data.stations : [];
   const panelStations = toPanelStations(stations);
-  const transport = currentTransport(c);
+  const transport =
+    view.live || !c.outlook.ok
+      ? currentTransport(c)
+      : transportAt([...c.outlook.data.past, ...c.outlook.data.points], view.timeMs);
   const points = c.outlook.ok ? c.outlook.data.points : [];
   const defaultId =
     stations.find((s) => s.stationId === DEFAULT_STATION_CODE)?.id ??
@@ -41,11 +55,21 @@ export default async function Home() {
         {/* On a phone the answer comes before the map; on a desktop it heads the sidebar. */}
         <div className="divide-y divide-hair lg:hidden [&>*]:px-5 [&>*]:py-5">
           <Masthead fetchedAt={c.fetchedAt} />
-          <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
+          <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} when={when} />
         </div>
         <div className="relative h-[55vh] shrink-0 lg:h-full lg:flex-1">
           <MapPanel grid={field} stations={stations} transport={transport} />
           <MapLegend modelled={model !== null} measured={radar !== null} />
+          {modelWindow && modelNow && (
+            <TimeBar
+              {...modelWindow}
+              timeMs={view.timeMs}
+              live={view.live}
+              nowMs={nowMs}
+              modelTime={modelNow.wide.time}
+              radarTime={radar?.time ?? null}
+            />
+          )}
           {!model && (
             <div className="absolute left-3 top-3 max-w-[calc(100%-4rem)] rounded-md border border-hair bg-abyss/85 px-2.5 py-1.5 text-xs text-mist backdrop-blur">
               <span className="text-warning">The ocean model is offline.</span>{" "}
@@ -62,7 +86,7 @@ export default async function Home() {
               <Masthead fetchedAt={c.fetchedAt} />
             </div>
             <div className="hidden lg:block">
-              <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} />
+              <NowHeadline transport={transport} stations={panelStations} error={c.outlook.ok ? undefined : c.outlook.error} when={when} />
             </div>
             {panelStations.length > 0 ? (
               <div>

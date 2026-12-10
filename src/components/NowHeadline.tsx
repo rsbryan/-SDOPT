@@ -7,15 +7,18 @@ export default function NowHeadline({
   transport,
   stations,
   error,
+  when,
 }: {
   transport: Transport | null;
   stations: PanelStation[];
   error?: string;
+  /** Set when the headline describes an hour other than now, e.g. "Fri 3 PM". */
+  when?: string;
 }) {
   if (!transport) {
     return (
       <section>
-        <div className="eyebrow">Right now</div>
+        <div className="eyebrow">{when ?? "Right now"}</div>
         <p className="display mt-2 text-2xl">Wave data is unavailable</p>
         <p className="mt-1 text-sm text-mist">{error ?? "Both wave feeds failed."} County status below is unaffected.</p>
       </section>
@@ -26,7 +29,7 @@ export default function NowHeadline({
   return (
     <section>
       <div className="flex items-center justify-between gap-2">
-        <div className="eyebrow">Right now in the surfzone</div>
+        <div className="eyebrow">{when ? `In the surfzone, ${when}` : "Right now in the surfzone"}</div>
         <span className="tag">Heuristic</span>
       </div>
       <div className="mt-3 flex items-start gap-3">

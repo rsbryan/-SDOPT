@@ -15,7 +15,6 @@ const MODULE = "CoSD_Beach_Water_CW";
 const ANON_CSRF_TOKEN =
   process.env.SDBEACHINFO_CSRF_TOKEN ?? "T6C+9iB49TLra4jEsMeSckDMNhQ=";
 const MAX_RECORDS = 1000;
-const REVALIDATE_SECONDS = 1800;
 const NEVER_LIFTED_PREFIX = "1900-";
 
 export type BeachStatusLevel = "open" | "advisory" | "warning" | "closed";
@@ -181,7 +180,7 @@ export function parseStations(
 }
 
 async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
-  const res = await fetch(url, { signal, next: { revalidate: REVALIDATE_SECONDS } });
+  const res = await fetch(url, { signal, cache: "no-store" });
   if (!res.ok) throw new Error(`sdbeachinfo GET ${url} responded ${res.status}`);
   return res.text();
 }
@@ -222,7 +221,7 @@ async function callScreen<T>(
       "X-CSRFToken": ANON_CSRF_TOKEN,
     },
     body: JSON.stringify(body),
-    next: { revalidate: REVALIDATE_SECONDS },
+    cache: "no-store",
   });
   if (!res.ok) throw new Error(`sdbeachinfo ${ep.action} responded ${res.status}`);
   return (await res.json()) as T;

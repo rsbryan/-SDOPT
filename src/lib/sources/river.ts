@@ -89,7 +89,7 @@ export async function fetchRiverFlow(signal?: AbortSignal): Promise<RiverFlow> {
   const res = await fetch(url, {
     signal,
     headers: { Cookie: "disclaimer=accepted" },
-    next: { revalidate: 1800 },
+    cache: "no-store",
   });
   if (!res.ok) throw new Error(`IBWC export responded ${res.status}`);
   return parseRiverCsv(await res.text(), url);

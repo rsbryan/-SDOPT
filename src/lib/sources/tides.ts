@@ -54,7 +54,7 @@ export function parseTides(json: NoaaResponse, url: string): TidePredictions {
 
 export async function fetchTides(signal?: AbortSignal): Promise<TidePredictions> {
   const url = buildTidesUrl();
-  const res = await fetch(url, { signal, next: { revalidate: 3600 } });
+  const res = await fetch(url, { signal, cache: "no-store" });
   if (!res.ok) throw new Error(`NOAA tides responded ${res.status}`);
   return parseTides((await res.json()) as NoaaResponse, url);
 }

@@ -131,18 +131,50 @@ select.beach-select:focus-visible {
   z-index: 10;
 }
 
-.maplibregl-popup-content {
+/* MapLibre's stylesheet loads after this one, so these need the extra class to win. */
+.maplibregl-map .maplibregl-popup-content {
   background: var(--deep);
   color: var(--ink);
   border: 1px solid var(--hair);
   border-radius: 6px;
   font-size: 0.8rem;
-  padding: 0.5rem 0.75rem;
+  line-height: 1.45;
+  padding: 0.55rem 0.8rem;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.5);
 }
+.maplibregl-map .sdopt-popup div { color: var(--mist); }
+.maplibregl-map .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--hair); }
+.maplibregl-map .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.maplibregl-map .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--hair); }
+.maplibregl-map .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--hair); }
+.maplibregl-map .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--hair); }
 
-.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
-  border-top-color: var(--deep);
+input.time-range {
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hair);
+  cursor: pointer;
 }
+input.time-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--seaglass);
+  border: 2px solid var(--abyss);
+}
+input.time-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--seaglass);
+  border: 2px solid var(--abyss);
+}
+input.time-range:focus-visible { outline: 2px solid var(--seaglass); outline-offset: 4px; }
 
 .maplibregl-ctrl-group {
   background: var(--deep) !important;

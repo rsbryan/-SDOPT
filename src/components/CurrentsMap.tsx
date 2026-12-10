@@ -11,7 +11,7 @@ import {
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
-import { MAP_BOUNDS, POLLUTION_SOURCES } from "@/lib/config";
+import { MAP_BOUNDS, OCEAN_FIELD_BBOX, POLLUTION_SOURCES } from "@/lib/config";
 import { startFlowLayer } from "@/components/map/flowLayer";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 import type { BeachStation } from "@/lib/sources/beaches";
@@ -38,6 +38,8 @@ const DRIFT_OFFSET_PX = 9;
 const SLACK_DRIFT_KM = 0.8;
 const SELECT_ZOOM = 11.6;
 const FIT_PADDING_PX = 12;
+/** How far past the current field the map may be panned, degrees. */
+const PAN_MARGIN_DEG = 0.6;
 /**
  * On a map wider than it is tall the spare width would split evenly between
  * open ocean and inland San Diego. This share of it goes to the ocean side,
@@ -311,6 +313,10 @@ export default function CurrentsMap({ grid, stations, transport }: Props) {
         },
       },
       attributionControl: { compact: true },
+      maxBounds: [
+        [OCEAN_FIELD_BBOX.minLon - PAN_MARGIN_DEG, OCEAN_FIELD_BBOX.minLat - PAN_MARGIN_DEG],
+        [OCEAN_FIELD_BBOX.maxLon + PAN_MARGIN_DEG, OCEAN_FIELD_BBOX.maxLat + PAN_MARGIN_DEG],
+      ],
       // The flow layer assumes north-up and flat; see fitProjection.
       dragRotate: false,
       pitchWithRotate: false,

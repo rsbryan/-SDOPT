@@ -130,7 +130,7 @@ export function buildForecastUrl(siteId: string): string {
 }
 
 async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
-  const res = await fetch(url, { signal, next: { revalidate: 1800 } });
+  const res = await fetch(url, { signal, cache: "no-store" });
   if (!res.ok) throw new Error(`MOP THREDDS responded ${res.status} for ${url}`);
   return res.text();
 }

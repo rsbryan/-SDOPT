@@ -4,7 +4,7 @@ import { MAP_BOUNDS } from "@/lib/config";
 import { DEG } from "@/lib/geo/angles";
 import { pointOffshore } from "@/lib/geo/coast";
 import { SHORE_SOURCES, type Transport } from "@/lib/model/exposure";
-import { isOpenOcean } from "@/lib/model/field";
+import { isOpenOcean } from "@/lib/geo/land";
 import { ParticleSystem, sampleableQuads } from "@/lib/particles";
 import { PlumeSystem } from "@/lib/plume";
 import type { CurrentGrid } from "@/lib/sources/hfradar";

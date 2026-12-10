@@ -11,10 +11,18 @@ export const REGION_BBOX = {
 } as const;
 
 /**
- * Extent of the ocean current field the map animates: wide enough that a
- * zoomed-out ultrawide view is still full of water.
+ * Extent of the ocean current field the map animates: the Southern California
+ * Bight from south of Ensenada to north of Santa Catalina Island.
  */
 export const OCEAN_FIELD_BBOX = {
+  minLat: 31.4,
+  maxLat: 34.1,
+  minLon: -119.4,
+  maxLon: -116.6,
+} as const;
+
+/** The part of the field, around San Diego, fetched at the ocean model's full resolution. */
+export const OCEAN_DETAIL_BBOX = {
   minLat: 32.1,
   maxLat: 33.15,
   minLon: -118.2,

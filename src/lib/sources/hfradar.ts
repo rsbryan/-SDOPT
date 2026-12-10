@@ -131,7 +131,7 @@ export async function fetchCurrentGrid(signal?: AbortSignal): Promise<CurrentGri
     if (signal?.aborted) break;
     try {
       const url = buildCurrentsUrl(LOOKBACK_HOURS, dataset);
-      const res = await fetch(url, { signal, next: { revalidate: 1800 } });
+      const res = await fetch(url, { signal, cache: "no-store" });
       if (!res.ok) throw new Error(`ERDDAP ${dataset.id} responded ${res.status}`);
       return parseErddapGrid((await res.json()) as ErddapTable, url, dataset);
     } catch (err) {

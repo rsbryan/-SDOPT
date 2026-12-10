@@ -111,7 +111,7 @@ export async function fetchWaveSpectrum(
   const res = await fetch(url, {
     signal,
     headers: { "User-Agent": UPSTREAM_USER_AGENT },
-    next: { revalidate: 1800 },
+    cache: "no-store",
   });
   if (!res.ok) throw new Error(`CDIP ${stationId} responded ${res.status}`);
   return parseJustdar(await res.text(), stationId, url);

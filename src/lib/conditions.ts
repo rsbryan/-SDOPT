@@ -4,7 +4,7 @@ import { fetchCurrentGrid, type CurrentGrid } from "@/lib/sources/hfradar";
 import { fetchTides, type TidePredictions } from "@/lib/sources/tides";
 import { fetchWindForecast, type WindForecast } from "@/lib/sources/wind";
 import { fetchRiverFlow, type RiverFlow } from "@/lib/sources/river";
-import { fetchOceanModel } from "@/lib/sources/oceanModel";
+import { fetchOceanModel, type OceanModelSeries } from "@/lib/sources/oceanModel";
 import { fetchMopSeries } from "@/lib/sources/mop";
 import { buildOutlook, type TransportOutlook } from "@/lib/model/outlook";
 import { estimateLongshore, type LongshoreEstimate } from "@/lib/model/longshore";
@@ -22,7 +22,7 @@ export interface Conditions {
   /** HF radar: measured, fine and patchy. */
   currents: Result<CurrentGrid>;
   /** Ocean model: coarse and unmeasured, but gap-free. */
-  oceanModel: Result<CurrentGrid>;
+  oceanModel: Result<OceanModelSeries>;
   waves: Result<WaveReport>;
   tides: Result<TidePredictions>;
   wind: Result<WindForecast>;
@@ -76,4 +76,19 @@ export async function getConditions(): Promise<Conditions> {
     river: toResult(river),
     outlook: toResult(outlook),
   };
+}
+
+/** How long one server instance reuses a set of conditions before fetching again. */
+const REUSE_MS = 5 * 60 * 1000;
+let recent: { at: number; conditions: Promise<Conditions> } | null = null;
+
+/**
+ * The conditions for a page render. Scrubbing the time bar renders the page
+ * again for every hour, and refetching eight feeds each time would make that
+ * crawl, so a set is reused for a few minutes. Past that it is fetched afresh
+ * and awaited: a visitor never gets an older set while a new one loads behind.
+ */
+export function getRecentConditions(): Promise<Conditions> {
+  if (!recent || Date.now() - recent.at >= REUSE_MS) recent = { at: Date.now(), conditions: getConditions() };
+  return recent.conditions;
 }

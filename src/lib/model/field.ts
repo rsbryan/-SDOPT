@@ -1,4 +1,3 @@
-import { CELL_COAST } from "@/lib/geo/coast";
 import { sampleField } from "@/lib/particles";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 
@@ -7,11 +6,14 @@ import type { CurrentGrid } from "@/lib/sources/hfradar";
  * the HF radar blended in wherever it reported this hour. The model fills the
  * whole ocean but is coarse and unmeasured; the radar is measured and fine but
  * patchy. Measured water wins where it exists.
+ *
+ * The field deliberately has values a little way inland, so that it reaches
+ * the beach. Keeping particles off the land is the land mask's job.
  */
 
-/** Spacing of the composed grid, degrees: about 2 km, the radar's fallback resolution. */
-const FIELD_STEP_DEG = 1 / 48;
-const FIELD_RESOLUTION_KM = 2;
+/** Spacing of the composed grid, degrees: about 3 km. */
+const FIELD_STEP_DEG = 1 / 32;
+const FIELD_RESOLUTION_KM = 3;
 /**
  * Rings of land cells filled from their sea neighbours before resampling. The
  * model's sea cells stop a few km short of the beach; without this the flow
@@ -24,64 +26,7 @@ const COAST_FILL_RINGS = 2;
  * instead of kinking there.
  */
 const BLEND_RADIUS_CELLS = 2;
-/** Water this close to the open-coast line counts as the beach, degrees of longitude. */
-const SHORE_MARGIN_DEG = 0.0015;
 const DECIMALS = 1000;
-
-/**
- * Longitude of the open coast by latitude, south to north, beyond the ends of
- * the traced cell coastline. East of this line is land, San Diego Bay or
- * Mission Bay, none of which the ocean field describes. Points north of the
- * cell are county sampling stations on the open coast.
- */
-const COAST_SOUTH: readonly [lat: number, lon: number][] = [
-  [32.1, -116.89],
-  [32.2, -116.92],
-  [32.34, -117.06],
-];
-const COAST_NORTH: readonly [lat: number, lon: number][] = [
-  [32.665, -117.245],
-  [32.72, -117.257],
-  [32.76, -117.254],
-  [32.8, -117.262],
-  [32.83, -117.281],
-  [32.85, -117.279],
-  [32.86, -117.256],
-  [32.935, -117.261],
-  [32.96, -117.269],
-  [33.0, -117.278],
-  [33.035, -117.293],
-  [33.1, -117.319],
-  [33.2, -117.39],
-  [33.3, -117.48],
-];
-const OPEN_COAST: readonly [lat: number, lon: number][] = [
-  ...COAST_SOUTH,
-  ...CELL_COAST.filter(([, lat]) => lat < COAST_NORTH[0][0]).map(([lon, lat]) => [lat, lon] as [number, number]),
-  ...COAST_NORTH,
-];
-
-/** Longitude of the open coast at a latitude, clamped to the table's ends. */
-export function openCoastLon(lat: number): number {
-  if (lat <= OPEN_COAST[0][0]) return OPEN_COAST[0][1];
-  for (let i = 1; i < OPEN_COAST.length; i++) {
-    const [lat1, lon1] = OPEN_COAST[i];
-    if (lat <= lat1) {
-      const [lat0, lon0] = OPEN_COAST[i - 1];
-      return lon0 + ((lat - lat0) / (lat1 - lat0)) * (lon1 - lon0);
-    }
-  }
-  return OPEN_COAST[OPEN_COAST.length - 1][1];
-}
-
-/**
- * Whether a point is open ocean. The composed field deliberately runs a little
- * way inland so it has values right up to the beach; this is what stops the
- * map drawing them there, or in the bays.
- */
-export function isOpenOcean(lon: number, lat: number): boolean {
-  return lon < openCoastLon(lat) - SHORE_MARGIN_DEG;
-}
 
 function has(grid: CurrentGrid, k: number): boolean {
   return Number.isFinite(grid.u[k]) && Number.isFinite(grid.v[k]);
@@ -135,11 +80,19 @@ function round(value: number): number {
   return Math.round(value * DECIMALS) / DECIMALS;
 }
 
+export interface ModelGrids {
+  /** Every model cell near San Diego. Preferred wherever it has a value. */
+  detail: CurrentGrid;
+  /** A sparser sampling of the model across the whole field. Sets the extent. */
+  wide: CurrentGrid;
+}
+
 /** Compose the model and, where present, the radar into one grid for the map. */
-export function composeField(model: CurrentGrid, radar: CurrentGrid | null): CurrentGrid {
-  const filled = fillCoast(model, COAST_FILL_RINGS);
-  const lats = axis(model.lats[0], model.lats[model.lats.length - 1]);
-  const lons = axis(model.lons[0], model.lons[model.lons.length - 1]);
+export function composeField(model: ModelGrids, radar: CurrentGrid | null): CurrentGrid {
+  const detail = fillCoast(model.detail, COAST_FILL_RINGS);
+  const wide = fillCoast(model.wide, COAST_FILL_RINGS);
+  const lats = axis(wide.lats[0], wide.lats[wide.lats.length - 1]);
+  const lons = axis(wide.lons[0], wide.lons[wide.lons.length - 1]);
   const nx = lons.length;
   const ny = lats.length;
   const n = nx * ny;
@@ -154,7 +107,7 @@ export function composeField(model: CurrentGrid, radar: CurrentGrid | null): Cur
   for (let iy = 0; iy < ny; iy++) {
     for (let ix = 0; ix < nx; ix++) {
       const k = iy * nx + ix;
-      const modelled = sampleField(filled, lons[ix], lats[iy]);
+      const modelled = sampleField(detail, lons[ix], lats[iy]) ?? sampleField(wide, lons[ix], lats[iy]);
       const measured = radarAt[k];
       if (!measured) {
         if (modelled) {
@@ -181,12 +134,15 @@ export function composeField(model: CurrentGrid, radar: CurrentGrid | null): Cur
   }
 
   return {
-    time: model.time,
+    time: wide.time,
     lats,
     lons,
     u,
     v,
     resolutionKm: FIELD_RESOLUTION_KM,
-    source: { dataset: radar ? `${model.source.dataset}+${radar.source.dataset}` : model.source.dataset, url: model.source.url },
+    source: {
+      dataset: radar ? `${wide.source.dataset}+${radar.source.dataset}` : wide.source.dataset,
+      url: wide.source.url,
+    },
   };
 }

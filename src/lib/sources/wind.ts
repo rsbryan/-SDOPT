@@ -62,7 +62,7 @@ export async function fetchWindForecast(signal?: AbortSignal): Promise<WindForec
   const res = await fetch(url, {
     signal,
     headers: { "User-Agent": UPSTREAM_USER_AGENT, Accept: "application/geo+json" },
-    next: { revalidate: 3600 },
+    cache: "no-store",
   });
   if (!res.ok) throw new Error(`NWS responded ${res.status}`);
   return parseWindForecast((await res.json()) as NwsResponse, url);
