@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isLand, isOpenOcean } from "@/lib/geo/land";
+import { nearestShore, steerAlongShore } from "@/lib/geo/shore";
 import { composeField, fillCoast } from "@/lib/model/field";
 import { resolveViewTime, transportAt } from "@/lib/model/viewTime";
 import type { OutlookPoint } from "@/lib/model/outlook";
@@ -165,8 +166,11 @@ describe("composeField", () => {
     expect(f.resolutionKm).toBe(3);
     expect(sampleField(f, -117.3, 32.5)!.u).toBeCloseTo(0.1);
     expect(sampleField(f, -117.7, 32.2)!.v).toBeCloseTo(0.3);
-    // East of the detail's last sea column, filled from its neighbours.
-    expect(sampleField(f, -117.14, 32.5)!.u).toBeCloseTo(0.1);
+    // East of the detail's last sea column the field is filled from its
+    // neighbours, and this close to the beach its onshore flow is steered away.
+    const atBeach = sampleField(f, -117.14, 32.5)!;
+    expect(atBeach.u).toBeGreaterThanOrEqual(0);
+    expect(atBeach.u).toBeLessThan(0.05);
   });
 
   const radarLats = Array.from({ length: 20 }, (_, i) => 32.4 + i * 0.01);
@@ -220,5 +224,43 @@ describe("view time", () => {
     expect(transportAt(points, Date.parse("2026-12-10T02:00:00Z"))).toEqual({ direction: "south", speedMs: -0.3 });
     expect(transportAt(points, Date.parse("2026-12-10T12:00:00Z"))).toBeNull();
     expect(transportAt([], now)).toBeNull();
+  });
+});
+
+describe("steering the flow along the shore", () => {
+  // Open water a few km off the north-east face of Catalina.
+  const offCatalina = nearestShore(-118.38, 33.45);
+
+  it("finds the island and which way the sea lies", () => {
+    expect(offCatalina.onLand).toBe(false);
+    expect(offCatalina.distanceKm).toBeLessThan(8);
+    expect(offCatalina.seawardY).toBeGreaterThan(0);
+  });
+
+  it("turns a current heading into the island to run along it, at about the same speed", () => {
+    const into = { u: -0.2 * offCatalina.seawardX, v: -0.2 * offCatalina.seawardY };
+    const skew = { u: into.u - 0.1 * offCatalina.seawardY, v: into.v + 0.1 * offCatalina.seawardX };
+    const steered = steerAlongShore(skew.u, skew.v, offCatalina);
+    const towardLandBefore = -(skew.u * offCatalina.seawardX + skew.v * offCatalina.seawardY);
+    const towardLandAfter = -(steered.u * offCatalina.seawardX + steered.v * offCatalina.seawardY);
+    expect(towardLandAfter).toBeLessThan(towardLandBefore);
+    expect(Math.hypot(steered.u, steered.v)).toBeGreaterThan(0.1);
+  });
+
+  it("leaves a current heading out to sea, and one far from any shore, alone", () => {
+    expect(steerAlongShore(0.2 * offCatalina.seawardX, 0.2 * offCatalina.seawardY, offCatalina)).toEqual({
+      u: 0.2 * offCatalina.seawardX,
+      v: 0.2 * offCatalina.seawardY,
+    });
+    const midChannel = nearestShore(-118.9, 32.3);
+    expect(midChannel.distanceKm).toBeGreaterThan(12);
+    expect(steerAlongShore(0.1, -0.2, midChannel)).toEqual({ u: 0.1, v: -0.2 });
+  });
+
+  it("lets no flow cross the shore from a point on land", () => {
+    const onCatalina = nearestShore(-118.42, 33.39);
+    expect(onCatalina.onLand).toBe(true);
+    const steered = steerAlongShore(-0.2 * onCatalina.seawardX, -0.2 * onCatalina.seawardY, onCatalina);
+    expect(Math.hypot(steered.u, steered.v)).toBeCloseTo(0, 6);
   });
 });

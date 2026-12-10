@@ -38,7 +38,7 @@ const BAND_DEG = 0.02;
 
 type Point = readonly [lon: number, lat: number];
 
-function mainlandRing(): Point[] {
+function mainlandShore(): Point[] {
   const firstInside = MAINLAND_COAST.findIndex(([, lat]) => lat >= OPEN_COAST_FROM_LAT);
   const lastInside = MAINLAND_COAST.findLastIndex(([, lat]) => lat <= OPEN_COAST_TO_LAT);
   const south = MAINLAND_COAST.slice(0, firstInside);
@@ -47,7 +47,20 @@ function mainlandRing(): Point[] {
     ...CELL_COAST.filter(([, lat]) => lat < OPEN_COAST_NORTH[0][0]),
     ...OPEN_COAST_NORTH.map(([lat, lon]) => [lon, lat] as const),
   ];
-  const shore = [...south, ...openCoast, ...north];
+  return [...south, ...openCoast, ...north];
+}
+
+const MAINLAND_SHORE = mainlandShore();
+const ISLAND_RINGS: Point[][] = ISLANDS.map((ring) => [...ring]);
+
+/** Every shoreline as a path of [lon, lat]: the mainland shore, then each island closed on itself. */
+export const SHORE_PATHS: readonly (readonly Point[])[] = [
+  MAINLAND_SHORE,
+  ...ISLAND_RINGS.map((ring) => [...ring, ring[0]]),
+];
+
+function mainlandRing(): Point[] {
+  const shore = MAINLAND_SHORE;
   return [...shore, [INLAND_LON, shore[shore.length - 1][1]], [INLAND_LON, shore[0][1]]];
 }
 
@@ -58,7 +71,7 @@ interface Edge {
   y2: number;
 }
 
-const RINGS: Point[][] = [mainlandRing(), ...ISLANDS.map((ring) => [...ring])];
+const RINGS: Point[][] = [mainlandRing(), ...ISLAND_RINGS];
 const SOUTH_LAT = Math.min(...RINGS.flat().map(([, lat]) => lat));
 const NORTH_LAT = Math.max(...RINGS.flat().map(([, lat]) => lat));
 

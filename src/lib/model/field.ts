@@ -1,3 +1,4 @@
+import { shoreGrid, steerAlongShore } from "@/lib/geo/shore";
 import { sampleField } from "@/lib/particles";
 import type { CurrentGrid } from "@/lib/sources/hfradar";
 
@@ -6,6 +7,9 @@ import type { CurrentGrid } from "@/lib/sources/hfradar";
  * the HF radar blended in wherever it reported this hour. The model fills the
  * whole ocean but is coarse and unmeasured; the radar is measured and fine but
  * patchy. Measured water wins where it exists.
+ *
+ * The model is far coarser than the islands, so its flow is steered along
+ * every shore here; the radar is a measurement and is left as it is.
  *
  * The field deliberately has values a little way inland, so that it reaches
  * the beach. Keeping particles off the land is the land mask's job.
@@ -96,6 +100,7 @@ export function composeField(model: ModelGrids, radar: CurrentGrid | null): Curr
   const nx = lons.length;
   const ny = lats.length;
   const n = nx * ny;
+  const shores = shoreGrid(lats, lons);
 
   const radarAt = new Array<{ u: number; v: number } | null>(n).fill(null);
   if (radar) {
@@ -107,7 +112,8 @@ export function composeField(model: ModelGrids, radar: CurrentGrid | null): Curr
   for (let iy = 0; iy < ny; iy++) {
     for (let ix = 0; ix < nx; ix++) {
       const k = iy * nx + ix;
-      const modelled = sampleField(detail, lons[ix], lats[iy]) ?? sampleField(wide, lons[ix], lats[iy]);
+      const raw = sampleField(detail, lons[ix], lats[iy]) ?? sampleField(wide, lons[ix], lats[iy]);
+      const modelled = raw && steerAlongShore(raw.u, raw.v, shores[k]);
       const measured = radarAt[k];
       if (!measured) {
         if (modelled) {
